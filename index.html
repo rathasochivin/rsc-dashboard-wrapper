@@ -157,7 +157,7 @@
 })();
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SYSTEM · 19/11-D135</title>
+<title>SYSTEM · 19/11-D141</title>
 <!-- ដាក់លើអេក្រង់ដើមទូរស័ព្ទ ៖ រូបតំណាង ឈ្មោះ និងបើកពេញអេក្រង់
      manifest ដាក់ជា data URL ព្រោះ Apps Script បម្រើឯកសារតែមួយ។ -->
 <meta name="mobile-web-app-capable" content="yes">
@@ -790,8 +790,11 @@ body.view-mtr-active main{align-self:flex-start; min-height:0;}
 }
 /* ⚠ លុបស្រោបចេញ ៖ `.btn` មាន border · background · box-shadow ⇒ ត្រូវ
    សរសេរពីលើដោយ `!important` ។ នៅសល់តែរូបសញ្ញា 🖨️ ទេ ។ */
+/* [stated] 2026-12-01 (D138): the print icon sits on the RIGHT of the title.
+   Only the horizontal anchor changes - vertical centring and the stripped
+   styling stay as they were. */
 #toi-embed .cv-print-btn{
-  position:absolute; left:0; top:50%; transform:translateY(-50%);
+  position:absolute; right:0; left:auto; top:50%; transform:translateY(-50%);
   width:auto !important; min-width:0 !important;
   height:auto !important; min-height:0 !important;
   padding:0 !important; margin:0 !important;
@@ -7449,6 +7452,53 @@ td.assessable.assessed::after{content:"\25CF"; color:var(--green); font-size:9px
     #toi-embed #coverPanel input[type="checkbox"]{ -webkit-appearance:checkbox; appearance:checkbox; }
     #toi-embed td.label, #toi-embed th.label{min-width:0; max-width:none; white-space:nowrap;}
     #toi-embed tr{page-break-inside:avoid;}
+    /* ⭐⭐⭐ [stated] 2026-12-01 (D139): a line must never be sliced by the
+       page edge. Only table ROWS were protected; headings and the numbered
+       sub-headings were not, so the boundary could cut one in half and the
+       tops of the letters were all that printed.
+       break-after on the headings keeps a heading with the table it
+       introduces, instead of stranding it at the foot of a page.
+       NOT applied to every paragraph: a long one would jump whole and leave
+       a large gap. */
+    #toi-embed #coverPanel h1,
+    #toi-embed #coverPanel h2,
+    #toi-embed #coverPanel h3,
+    #toi-embed #coverPanel .panel-sub,
+    #toi-embed #coverPanel .empty-state{
+      break-inside:avoid; page-break-inside:avoid;}
+    #toi-embed #coverPanel h1,
+    #toi-embed #coverPanel h3,
+    #toi-embed #coverPanel .panel-sub{
+      break-after:avoid; page-break-after:avoid;}
+    /* ⭐⭐⭐ [stated] 2026-12-01 (D140): a sliver of a line was still printing
+       at the page edge - Khmer vowel marks sit high, so a clipped line leaves
+       just their tops behind. D139 protected the headings; this covers every
+       other short block too (plain note divs, the GOAN line, spacers), while
+       leaving blocks that hold a TABLE splittable, because a long table must
+       still be able to run across pages.
+       ⚠ Written as :not(:has(.table-wrap)) on purpose: on an engine without
+       :has() the whole selector is invalid and the rule is dropped, so the
+       behaviour falls back to exactly what it was - a safe degradation
+       rather than long tables jumping whole. */
+    #toi-embed #coverPanel > *:not(:has(.table-wrap)){
+      break-inside:avoid; page-break-inside:avoid;}
+    /* ⭐⭐⭐ [stated] 2026-12-01 (D141): the vowel mark on top of a Muol
+       heading was being sliced off by the page edge.
+       Measured on the real document (fonts embedded) for "II. ប្រវត្តិសវនកម្ម":
+       inked height 24px against a 23.6px line box, with the mark reaching
+       1.2px ABOVE the top of the box. With padding-top:5px the same mark now
+       sits 3.8px INSIDE the box (re-measured: inkAboveBox -3.8).
+       Nothing clips it, so mid-page it simply paints outside the box and
+       looks fine - only the page cut lands in that band and removes it.
+       FIX: reserve the band inside the box itself. With the ink inside the
+       border box, the break-inside:avoid above guarantees the whole box
+       lands on one page, so the mark can no longer be cut.
+       NOT line-height: that would add 5-7px under every heading, and the
+       spacing is being tightened elsewhere, not loosened. */
+    #toi-embed #coverPanel h1,
+    #toi-embed #coverPanel h2,
+    #toi-embed #coverPanel h3,
+    #toi-embed #coverPanel .panel-sub{ padding-top:5px; }
     #toi-embed .chart-grid{display:none;}
     /* ការពង្រីកជាឧបករណ៍មើលលើអេក្រង់ប៉ុណ្ណោះ — ការព្រីនត្រូវនៅ ១០០% */
     #toi-embed .content{ zoom:1 !important; }
@@ -36732,7 +36782,16 @@ function renderCoverPanel(){
     ['ការលើកទឹកចិត្ត', coverComboInput('incentive', ['QIP','កម្មវិធីពិសេសខេត្តព្រះសីហនុ','ភូមិភាគឦសាន','ទេសចរណ៍','SMEs','កសិកម្ម','គ្មាន'], 'ជ្រើសរើស ឬវាយបញ្ចូល','100%','គ្មាន')],
   ]);
   infoRowMulti([['ម្ចាស់ភាគហ៊ុន', coverEditableInputDefault('shareholders', shareholdersAuto.join(', '), '100%')]]);
-  infoRowMulti([['បុគ្គលទាក់ទិន', coverEditableInputDefault('relatedPersons', relatedPersonsAuto.join(', '), '100%')]]);
+  /* ⭐ [stated] ២០២៦-១២-០១ ( D138 ) ៖ «បុគ្គលទាក់ទិន ៖ បើមានមិនជួយដាក់ថា
+     គ្មាន» ⇒ ពេលមានឈ្មោះពិត ដកពាក្យ «គ្មាន» ចេញពីបញ្ជី ; បើ «គ្មាន» ជា
+     ធាតុតែមួយគត់ រក្សាទុក ( នោះជាការពិត ) ។
+     ⚠ តម្លៃដែលអ្នកប្រើវាយដោយដៃឈ្នះដដែល — មិនប៉ះ ។ */
+  var __rpReal = relatedPersonsAuto.filter(function(x){
+    var t = String(x == null ? '' : x).trim();
+    return t && t !== 'គ្មាន';
+  });
+  infoRowMulti([['បុគ្គលទាក់ទិន', coverEditableInputDefault('relatedPersons',
+    (__rpReal.length ? __rpReal : relatedPersonsAuto).join(', '), '100%')]]);
   wrap.appendChild(infoTable);
 
   // ---- 5-year financial summary — auto from Step5 (income statement),
@@ -36919,16 +36978,24 @@ function renderCoverPanel(){
   if(procCount === 0){
     wrap.appendChild(el('div',{style:'font-size:13px; margin-bottom:10px;'}, 'គ្មាន'));
   } else {
-    let procTable = '<div class="table-wrap"><table class="ledger"><thead><tr><th style="width:130px;">កាលបរិច្ឆេទ</th><th>តំណាងសហគ្រាស</th><th style="text-align:left;">បរិយាយ</th></tr></thead><tbody>';
+    /* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D138 ) ៖ «ជួយធ្វើឱ្យអាចលុបជួរណាមួយក៏បាន
+       និង អាចកែអក្សរនៅផ្នែកបរិយាយនេះបានផងដែរ» ។
+       ⚠ បំពេញអត្ថបទថេរចូលទិន្នន័យម្តង ⇒ គ្រប់ជួរក្លាយជាទិន្នន័យសុទ្ធ ។
+         នេះជា **លក្ខខណ្ឌចាំបាច់** សម្រាប់ការលុប ៖ ពេលលុបជួរ k អត្ថបទរបស់
+         ជួរ k+1 ត្រូវរំកិលឡើង — បើអត្ថបទនៅដិតក្នុងកូដតាមលំដាប់ ជួរនឹង
+         ប្តូរអត្ថន័យខុស ។
+       ⚠ `hasCV()` ពិនិត្យ **ការកំណត់** មិនមែនភាពទទេ ⇒ ជួរដែលអ្នកប្រើលុប
+         អក្សរចោល មិនត្រូវបំពេញវិញទេ ។ */
     for(let i=0;i<procCount;i++){
-      const fixed = procItems[i];
-      const descCell = fixed
-        ? `<td style="text-align:left;">${fixed}</td>`
-        : `<td style="text-align:left;"><input type="text" class="field-input cover-cell" data-key="proc_desc_${i}" value="${getCV('proc_desc_'+i)}" style="width:100%; box-sizing:border-box;"></td>`;
+      if(procItems[i] && !hasCV('proc_desc_'+i)) setCV('proc_desc_'+i, procItems[i]);
+    }
+    let procTable = '<div class="table-wrap"><table class="ledger"><thead><tr><th style="width:130px;">កាលបរិច្ឆេទ</th><th>តំណាងសហគ្រាស</th><th style="text-align:left;">បរិយាយ</th><th class="no-print" style="width:40px;"></th></tr></thead><tbody>';
+    for(let i=0;i<procCount;i++){
       procTable += `<tr>
       <td><input type="text" class="field-input cover-cell" data-key="proc_date_${i}" value="${getCV('proc_date_'+i)}" placeholder="DD-MM-YYYY" style="width:110px;"></td>
       <td><input type="text" class="field-input cover-cell" data-key="proc_rep_${i}" value="${getCV('proc_rep_'+i)}" style="width:100%; box-sizing:border-box;"></td>
-      ${descCell}
+      <td style="text-align:left;"><input type="text" class="field-input cover-cell" data-key="proc_desc_${i}" value="${getCV('proc_desc_'+i)}" style="width:100%; box-sizing:border-box;"></td>
+      <td class="no-print" style="text-align:center;"><button type="button" class="btn no-print" data-procdel="${i}" title="លុបជួរនេះ" style="width:auto; min-width:0; padding:2px 7px; line-height:1.2;">✕</button></td>
     </tr>`;
     }
     procTable += '</tbody></table></div>';
@@ -36937,6 +37004,25 @@ function renderCoverPanel(){
     wrap.appendChild(coverSpacer('gap_afterProc'));
     procTableEl.querySelectorAll('.cover-cell').forEach(inp=>{
       inp.addEventListener('input', ()=> setCV(inp.dataset.key, inp.value));
+    });
+    /* ⚠ ការលុបរំកិលជួរខាងក្រោមឡើងលើ រួចសម្អាតជួរចុងក្រោយ ⇒ លេខជួរនៅ
+       ជាប់គ្នា គ្មានប្រហោង ។ */
+    procTableEl.querySelectorAll('[data-procdel]').forEach(btn=>{
+      btn.addEventListener('click', ev=>{
+        ev.preventDefault();
+        const k = parseInt(btn.getAttribute('data-procdel'), 10);
+        if(!(k >= 0)) return;
+        for(let j=k;j<procCount-1;j++){
+          setCV('proc_date_'+j, getCV('proc_date_'+(j+1)));
+          setCV('proc_rep_'+j,  getCV('proc_rep_'+(j+1)));
+          setCV('proc_desc_'+j, getCV('proc_desc_'+(j+1)));
+        }
+        setCV('proc_date_'+(procCount-1), '');
+        setCV('proc_rep_'+(procCount-1),  '');
+        setCV('proc_desc_'+(procCount-1), '');
+        setCV('proc_count', String(procCount-1));
+        renderAll();
+      });
     });
   }
   const addProcBtn = el('button',{class:'btn no-print', style:'margin-top:8px; margin-bottom:14px; margin-right:8px;'}, '➕ បន្ថែមជួរ');
@@ -51360,6 +51446,7 @@ function renderTrackingView(){
             if(!/ចម្រុះ/.test(String(el.value || ''))) mp.scope = 'own';
           }
         }
+        trkTouchMinutes(null);         /* ⭐ D136 ៖ ថ្ងៃ · ម៉ោង · ទីកន្លែង ក៏ដូចគ្នា */
         trkSave();
         renderTrackingView();          /* ផ្នែកទី៤ និងវាលតាមប្រភេទ ត្រូវតាមភ្លាម */
       };
@@ -51740,6 +51827,18 @@ function khmerTime(t){
   const m = String(t || '').match(/^(\d{1,2}):(\d{2})/);
   return m ? (kh(String(Number(m[1]))) + ':' + kh(m[2])) : '......';
 }
+/* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D136 ) ៖ «កន្លែង វេលាម៉ោង៖ ជួយបន្ថែម ព្រឹក
+   ឬ រសៀល ផងនៅពីក្រោយម៉ោង» ។
+   ⚠ មុខងារដាច់ដោយឡែក ៖ `khmerTime()` ត្រូវបានប្រើក្នុង **ក្រឡាតារាង
+     តាមដាន** ដែរ ( «៨:៣០ – ១១:៣០» ) ⇒ បន្ថែមពាក្យចូលទីនោះនឹងធ្វើឱ្យតារាង
+     រញ៉េរញ៉ៃ ហើយអ្នកប្រើមិនបានស្នើ ⇒ ប្រើវាតែក្នុងកំណត់ហេតុ ។
+   ⚠ មុនថ្ងៃត្រង់ ⇒ ព្រឹក ; ពីថ្ងៃត្រង់ទៅ ⇒ រសៀល ( ២ ពាក្យតាមការស្នើ ) ។ */
+function khmerTimeP(t){
+  const m = String(t || '').match(/^(\d{1,2}):(\d{2})/);
+  if(!m) return '......';
+  const h = Number(m[1]);
+  return kh(String(h)) + ':' + kh(m[2]) + ' ' + (h < 12 ? 'ព្រឹក' : 'រសៀល');
+}
 
 /* Only the fields that the chosen meeting type actually needs — a site
    visit asks about the address and whether anyone was there; a draft
@@ -51812,6 +51911,13 @@ function renderTypeFields(idx){
                         { name:'អាករលើតម្លៃបន្ថែម', note:'' }];
       trkState.meetings[idx] = mtd; trkSave();
     }
+    /* ⭐ [stated] ២០២៦-១២-០១ ( D137 ) ៖ «ជួយសរសេរឱ្យហើយសម្រាប់ផ្នែក អត្ថបទ
+       បើកផ្នែកពង្រាង (កែបាន)» ⇒ បំពេញអត្ថបទលំនាំដើមចូលប្រអប់ស្រាប់
+       ដើម្បីកែលើវាតែម្តង ជំនួសប្រអប់ទទេ ។ លំនាំដដែលនឹង `draftTaxes` ។ */
+    if(!String(mtd.draftIntro || '').trim()){
+      mtd.draftIntro = TRK_DRAFT_INTRO;
+      trkState.meetings[idx] = mtd; trkSave();
+    }
     html = mtd.draftTaxes.map(function(_, k){
       return '<label style="flex:0 0 220px;">ប្រភេទពន្ធ ' +
                inp('meetings.'+idx+'.draftTaxes.'+k+'.name','text','200px') + '</label>' +
@@ -51829,6 +51935,11 @@ function renderTypeFields(idx){
     /* [stated] លទ្ធផលពង្រាងក៏ត្រូវរាយប្រភេទពន្ធដូចផ្នែកបង្ហាញព្រាងដែរ
        ព្រោះអត្ថបទទាំងពីរចាប់ផ្តើមដូចគ្នា។ */
     var mt5 = trkState.meetings[idx] || {};
+    /* ⭐ D137 ៖ ដូចដំណាក់កាលទី ៤ — ប្រយោគដដែល ។ */
+    if(!String(mt5.draftIntro || '').trim()){
+      mt5.draftIntro = TRK_DRAFT_INTRO;
+      trkState.meetings[idx] = mt5; trkSave();
+    }
     if(!Array.isArray(mt5.draftTaxes) || !mt5.draftTaxes.length){
       mt5.draftTaxes = [{ name:'ពន្ធលើប្រាក់ចំណូល', note:'' },
                         { name:'អាករលើតម្លៃបន្ថែម', note:'' }];
@@ -51895,6 +52006,7 @@ function renderTypeFields(idx){
     if(el.tagName === 'TEXTAREA'){ autoGrow(el); el.addEventListener('input', ()=> autoGrow(el)); }
     const handler = ()=>{
       setPath(p, el.type === 'checkbox' ? el.checked : el.value);
+      trkTouchMinutes(idx);          /* ⭐ D136 ៖ ការកែចេញភ្លាមពេលព្រីន */
       trkSave();
       if(p.indexOf('.repCount') > -1) renderTypeFields(idx);
       renderMinutes(idx);
@@ -52167,7 +52279,7 @@ function buildMinutes(idx){
   ownWho.forEach(function(n){ addTo(OURDEP, n); });
   mixWho.forEach(function(x){ addTo(x.dept, x.name); });
 
-  var head = khmerLongDate(mt.date) + ' វេលាម៉ោង៖ ' + khmerTime(mt.start)
+  var head = khmerLongDate(mt.date) + ' វេលាម៉ោង៖ ' + khmerTimeP(mt.start)
       + (mt.place ? ' ទីតាំង ' + mt.place : '')
       + (mt.room ? ' បន្ទប់លេខ ' + mt.room : '');
 
@@ -52376,7 +52488,7 @@ function buildMinutes(idx){
   P.push({ t:'indent', v:'ក្នុងករណីចាំបាច់ សវនករនឹងស្នើសុំការបកស្រាយបំភ្លឺ '
       + 'និងឯកសារពាក់ព័ន្ធបន្ថែម ពីម្ចាស់/តំណាងសហគ្រាស។' });
   P.push({ t:'indent', v:'កិច្ចប្រជុំពិភាក្សាបានធ្វើចប់សព្វគ្រប់នៅវេលាម៉ោង '
-      + khmerTime(mt.end) + ' នាថ្ងៃ-ខែ-ឆ្នាំដដែល '
+      + khmerTimeP(mt.end) + ' នាថ្ងៃ-ខែ-ឆ្នាំដដែល '
       + 'និងបានអានជូនសាមីជនស្តាប់ និងចុះហត្ថលេខា។' });
   P.push({ t:'indent', v:'កំណត់ហេតុនេះបានធ្វើជាពីរច្បាប់ មួយច្បាប់ប្រគល់ជូនម្ចាស់/តំណាងសហគ្រាស '
       + 'និងមួយច្បាប់ទៀតរក្សាទុកនៅនាយកដ្ឋានសវនកម្មសហគ្រាស នៃអគ្គនាយកដ្ឋានពន្ធដារ។' });
@@ -52725,6 +52837,24 @@ function saveMinutesSnapshot(idx){
   /* ⚠ ការរក្សាទុកបើកការប្រជុំលើកបន្ទាប់ (មើល trkOpenMeetings) ដូច្នេះ
      ត្រូវសង់ផ្ទាំងឡើងវិញ — renderMinutes តែឯងមិនកែបញ្ជីជម្រើសទេ។ */
   try{ renderTrackingView(); }catch(e){ renderMinutes(idx); }
+}
+/* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D136 ) ៖ «ពេលកែទាល់ចុច SAVE សិនទើបវាដើរ
+   អាចឱ្យវាដើរពេលព្រីនដោយគ្រាន់តែកែបានទេ?» ។
+   ⚠ មូលហេតុ ៖ ក្រោយចុច SAVE កំណត់ហេតុត្រូវបានបង្កកជា `savedMinutes`
+     ហើយការព្រីនយករូបភាពនោះ ⇒ ការកែមិនចេញ ។
+   ⚠ ចេតនានៃការបង្កក ( សរសេរក្នុងកូដ ) គឺកុំឱ្យអត្ថបទប្រែដោយខ្លួនឯងពេល
+     **តារាងតាមដានខាងក្រោម** ផ្លាស់ប្តូរ ។ ការកែវាលដោយអ្នកប្រើផ្ទាល់ជា
+     រឿងផ្សេង ⇒ ធ្វើបច្ចុប្បន្នភាពរូបភាពនោះភ្លាម ⇒ ចេតនានៅគង់ ហើយការកែ
+     ចេញពេលព្រីនដោយមិនចាំចុច SAVE ។
+   ⚠ ហៅ **ក្រោយ** `setPath` ⇒ ការសង់ឡើងវិញយកតម្លៃថ្មី ។ */
+function trkTouchMinutes(idx){
+  try{
+    var i = (idx == null) ? Number(trkState.activeMtg || 0) : Number(idx);
+    var m = (trkState.meetings || [])[i];
+    if(m && m.savedMinutes){
+      m.savedMinutes = { blocks: buildMinutes(i), at: new Date().toISOString() };
+    }
+  }catch(e){}
 }
 function clearMinutesSnapshot(idx){
   const mt = trkState.meetings[idx];
@@ -71905,7 +72035,7 @@ else CC.init();
      ការរក្សាទុកឥឡូវ **រាយលេខជំហាន** លើផ្ទាំង ហើយផ្អាកអោយផ្ទាំងគូររួច
      មុននឹងចាប់ការងារធ្ងន់នីមួយៗ។ សារចុងក្រោយដែលឃើញ = ជំហានដែលគាំង។
      លេខ build ក៏បង្ហាញផង ដើម្បីដឹងច្បាស់ថាកំពុងប្រើឯកសារណា។ */
-  var RSC_BUILD = '19/11 · D135';
+  var RSC_BUILD = '19/11 · D141';
   try{ window.__RSC_BUILD = RSC_BUILD; }catch(e){}
 
   /* ⚠⚠ [stated] ២០២៦-០៨-១៣ ៖ រូបថតបង្ហាញ **«Page Unresponsive» របស់ Chrome**
