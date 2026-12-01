@@ -157,7 +157,7 @@
 })();
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SYSTEM · 19/11-D92</title>
+<title>SYSTEM · 19/11-D135</title>
 <!-- ដាក់លើអេក្រង់ដើមទូរស័ព្ទ ៖ រូបតំណាង ឈ្មោះ និងបើកពេញអេក្រង់
      manifest ដាក់ជា data URL ព្រោះ Apps Script បម្រើឯកសារតែមួយ។ -->
 <meta name="mobile-web-app-capable" content="yes">
@@ -30977,7 +30977,14 @@ function refreshPrintedTotals(form){
     if(!cells.length) return;
     if(totalCell.getAttribute('data-total-mode') === 'last'){
       /* a running balance ends on its closing figure, it is not a sum */
-      totalCell.textContent = cells[cells.length - 1].textContent.trim();
+      /* ⭐ [stated] ២០២៦-១១-៣០ ( D95 ) ៖ ខែដែលគ្មានលិខិតប្រកាស ( `data-void` )
+         មិនមែនជា «សមតុល្យបិទ» ទេ — វាគ្មានតួលេខសោះ ⇒ យកក្រឡាចុងក្រោយ
+         ដែល **មិន** ទទេ ។
+         ⚠ គ្មានក្រឡាទទេសោះ ⇒ ដើរដូចមុនបេះបិទ ។ */
+      var lastCell = null;
+      cells.forEach(function(c){ if(c.getAttribute('data-void') !== '1') lastCell = c; });
+      if(!lastCell) lastCell = cells[cells.length - 1];
+      totalCell.textContent = lastCell.textContent.trim();
       return;
     }
     let sum = 0;
@@ -30994,6 +31001,8 @@ function bindEditableNumbers(rootId){
     cell.title = 'អាចកែលេខបាន — សរុបនឹងគណនាឡើងវិញ';
     cell.onfocus = ()=>{ if(cell.textContent.trim() === '-') cell.textContent = ''; };
     cell.oninput = ()=>{
+      /* ⭐ D95 ៖ វាយលេខចូលខែដែលគ្មានលិខិត VATCR ⇒ វាលែងទទេទៀត */
+      if(cell.getAttribute('data-void') === '1') cell.removeAttribute('data-void');
       const form = cell.closest('.mtr-form') || root;
       refreshPrintedTotals(form);
       cell.classList.add('numedited');
@@ -32277,6 +32286,25 @@ function getVATCreditByMonth(year){
   return out;
 }
 
+/* ⭐⭐⭐ [stated] ២០២៦-១១-៣០ ( D95 ) ៖ «ផ្នែកឥណទានអាករគួរយកត្រឹមថ្ងៃ VATCR
+   ចុងក្រោយ ដោយសារតែវាជាសហគ្រាសបិទ» ។
+   ⚠ ខុសពី `getVATLastDeclaredMonth` ៖ នោះអានពី **ទិន្នានុប្បវត្តិប្រចាំខែ**
+     ( ខែចុងក្រោយដែលមានការប្រកាស ) ។ ទីនេះអានពី **លិខិត VATCR** ផ្ទាល់
+     តាមពាក្យដែលបានស្នើ ។
+   ⚠ ត្រឡប់ ០ ពេលឆ្នាំនោះគ្មានលិខិត VATCR សោះ ⇒ អ្នកហៅមិនកាត់អ្វីឡើយ ។ */
+function getVATCRLastMonth(year){
+  var last = 0;
+  try{
+    getAllVATCRRows().forEach(function(r){
+      var p = parseVATCRPeriod(r.month);
+      if(!p || p.year !== String(year)) return;
+      if(p.month > last) last = p.month;
+    });
+  }catch(e){ last = 0; }
+  return last;
+}
+try{ window.__vatcrLastMonth = getVATCRLastMonth; }catch(e){}
+
 /* Column 10 is a running credit balance, not a per-month figure. Each month
    the input tax is set against the output tax; a surplus carries into the
    next month, a shortfall is paid and carries nothing. Reading it straight
@@ -32376,6 +32404,15 @@ function buildVATFormSheet(year, opts){
     const netCalc = (r.c4 || 0) - (r.c9 || 0) - inCalc;
     r.cDueCalc = netCalc > 0 ? netCalc : 0;
   });
+
+  /* ⭐⭐⭐ [stated] ២០២៦-១១-៣០ ( D95 ) ៖ ឥណទានអាករឈប់ត្រឹមលិខិត VATCR
+     ចុងក្រោយ ( សហគ្រាសបិទ ⇒ គ្មានការប្រកាសបន្ទាប់ទៀត ) ។
+     ⚠ សម្គាល់តែប៉ុណ្ណោះ — តួលេខ `r.c10` នៅដដែល ដើម្បីកុំឱ្យបាត់ភស្តុតាង ;
+       ការបង្ហាញទើបសម្រេចថាគួរគូរឬទេ ។
+     ⚠ ជួរធ្វើការ «ឥណទាន ( គណនាដោយយើង )» មិនសម្គាល់ទេ ៖ វាជាការគណនា
+       របស់យើង មិនមែនជាសម្រង់លិខិតប្រកាស ។ */
+  const vcrLast = getVATCRLastMonth(year);
+  if(vcrLast > 0) rows.forEach((r, i)=>{ if(i + 1 > vcrLast) r.c10Void = true; });
 
   /* [stated] អាករត្រូវបង់គណនាដោយប្រព័ន្ធ ដើម្បីប្រៀបធៀបនឹងសាលកបត្រ ៖
        អាករត្រូវបង់ = អាករលើធាតុចេញ − អាករលើធាតុចូល − ឥណទានដែលនៅសល់
@@ -32489,7 +32526,9 @@ function buildVATFormSheet(year, opts){
         const hi = (k === 'c4' || k === 'c9') ? ' vat-hi vat-gend' : '';
         return `<td class="mtr-num numedit${hi}" contenteditable="true" data-col="${k}" data-m="${i+1}">${dash(r[k])}</td>`;
       }).join('')}
-      <td class="mtr-num numedit vat-hi vat-gend" contenteditable="true" data-col="c10" data-m="${i+1}">${dash(r.c10)}</td>
+      <td class="mtr-num numedit vat-hi vat-gend" contenteditable="true" data-col="c10" data-m="${i+1}"${
+        r.c10Void ? ' data-void="1" title="គ្មានលិខិត VATCR សម្រាប់ខែនេះ — ឥណទានឈប់ត្រឹមខែ ' + vcrLast + '"' : ''
+      }>${r.c10Void ? '-' : dash(r.c10)}</td>
       <td class="mtr-num numedit" contenteditable="true" data-col="c11" data-m="${i+1}">${dash(r.c11)}</td>
       <td class="mtr-num numedit" contenteditable="true" data-col="c12" data-m="${i+1}">${dash(r.c12)}</td>
       ${extra.map(c=>{
@@ -32552,7 +32591,11 @@ function buildVATFormSheet(year, opts){
   const totalRow = `<tr class="mtr-total">
     <td>សរុប</td>
     ${['c1','c2','c3','c4','c5','c6','c7','c8','c9'].map(k=>`<td class="mtr-num" data-total="${k}">${dash(sum(k))}</td>`).join('')}
-    <td class="mtr-num" data-total="c10" data-total-mode="last">${dash(rows[11] ? rows[11].c10 : 0)}</td>
+    <td class="mtr-num" data-total="c10" data-total-mode="last">${dash((function(){
+      /* ⭐ D95 ៖ សមតុល្យបិទ = ខែ VATCR ចុងក្រោយ ( មិនមែនខែ ១២ ទៀតទេ ) */
+      var kk = (vcrLast > 0 ? vcrLast : 12) - 1;
+      return rows[kk] ? rows[kk].c10 : 0;
+    })())}</td>
     <td class="mtr-num" data-total="c11">${dash(sum('c11'))}</td>
     <td class="mtr-num" data-total="c12">${dash(sum('c12'))}</td>
     ${extra.map(c=>{
@@ -50644,6 +50687,13 @@ const TRK_METREP = ['បានជួបតំណាងសហគ្រាស','�
 const TRK_OUTCOME = ['ឯកភាពតាមការកំណត់ពន្ធឡើងវិញ',
                      'មិនឯកភាពតាមការកំណត់ពន្ធឡើងវិញ',
                      'ឯកភាពមួយផ្នែក'];
+/* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D135 ) ៖ «អាចកែពាក្យកន្លែង សវនករបានអញ្ជើញ
+   អ្នកតំណាងសហគ្រាស… នេះផងដែរ» ។
+   ⚠ ប្រយោគនេះធ្លាប់សរសេរដិតក្នុងកូដ ២ កន្លែង ( ដំណាក់កាលទី ៤ និងទី ៥ )
+     ⇒ ប្រកាសជាថេរតែមួយ ដើម្បីកុំឱ្យវាបែកគ្នា ។
+   ⚠ អ្នកប្រើកែបានតាម `mt.draftIntro` — លំនាំដដែលនឹង «អត្ថបទលទ្ធផល» ។ */
+var TRK_DRAFT_INTRO = 'សវនករបានអញ្ជើញអ្នកតំណាងសហគ្រាសដើម្បីបង្ហាញមូលដ្ឋានពីសេចក្តីព្រាង'
+  + 'លើការកំណត់ពន្ធឡើងវិញ លើប្រភេទពន្ធដូចខាងក្រោម៖';
 /* អត្ថបទលំនាំដើមតាមលទ្ធផល — អ្នកប្រើកែបាន (រក្សាក្នុង mt.outcomeText) */
 const TRK_OUTCOME_TEXT = {
   yes: 'សហគ្រាសយល់ស្របបង់ប្រាក់ពន្ធ និងពិន័យទោសទណ្ឌតាមការកំណត់ពន្ធឡើងវិញរបស់សវនករ។',
@@ -50776,6 +50826,17 @@ function blankState(){
     activeMtg: 0,
     /* ⭐ ធីកឯកសារជាមូលដ្ឋានគណនេយ្យក្នុងរបាយការណ៍សវនកម្ម — មើល `renderAudit` */
     arDocs: {},
+    /* ⭐ [stated] ២០២៦-១២-០១ ( D100 ) ៖ បន្ទាត់ចុចៗសម្រាប់សរសេរក្នុងផ្នែក V
+       — `true` = បានលុបបន្ទាត់នោះចេញ ( លំនាំដើម = បង្ហាញ ) ។ */
+    arWL: {},
+    /* ⭐ [stated] ២០២៦-១២-០១ ( D118 ) ៖ ចំនួនបន្ទាត់ទទេខាងលើចំណងជើង
+       ផ្នែក II–VI នៃរបាយការណ៍សវនកម្ម — សោ ៖ s2 · s3 · s4 · s5 · s6 ។ */
+    arGap: {},
+    /* ⭐ [stated] ២០២៦-១២-០១ ( D133 ) ៖ ជម្រើសតែមួយក្នុងរបាយការណ៍សវនកម្ម —
+       `legal` ( ទ្រង់ទ្រាយគតិយុត្តិ ) និង `rate` ( អត្រាពន្ធ ) ; ហើយ
+       `arRatePct` = ភាគរយដែលកែដោយដៃ ។ */
+    arPick: {},
+    arRatePct: '',
     /* ⭐ ប្រភេទសហគ្រាសដែលកំណត់បញ្ជីឯកសារត្រូវស្នើសុំបន្ថែម */
     sector: '',
     /* ⭐ [stated] ២០២៦-១១-១៣ ៖ «សេចក្ដីសង្ខេបការងារចុះធ្វើសវនកម្មពន្ធដារ»
@@ -50860,6 +50921,15 @@ function trkLoad(){
        បន្ថែមវាត្រង់នេះ ។ ⭐ ច្បាប់ ៖ វាលថ្មីត្រូវបន្ថែម **ពីរកន្លែង** —
        `blankState()` និងបញ្ជីចម្លងនេះ ។ */
     if(saved.arDocs && typeof saved.arDocs === 'object') base.arDocs = saved.arDocs;
+    /* ⭐ D100 ៖ វាលទី២ របស់ `arWL` — បើភ្លេចត្រង់នេះ ការលុបបន្ទាត់បាត់
+       ក្រោយផ្ទុកទំព័រឡើងវិញ ( អន្ទាក់ដដែលនឹង `arDocs` ) ។ */
+    if(saved.arWL && typeof saved.arWL === 'object') base.arWL = saved.arWL;
+    /* ⭐ D118 ៖ វាលទី២ របស់ `arGap` — បើភ្លេចត្រង់នេះ បន្ទាត់ទទេបាត់
+       ក្រោយផ្ទុកទំព័រឡើងវិញ ។ */
+    if(saved.arGap && typeof saved.arGap === 'object') base.arGap = saved.arGap;
+    /* ⭐ D133 ៖ វាលទី២ របស់ `arPick` និង `arRatePct` ។ */
+    if(saved.arPick && typeof saved.arPick === 'object') base.arPick = saved.arPick;
+    if(saved.arRatePct != null) base.arRatePct = saved.arRatePct;
     /* ⭐ ការប្រជុំដែលកំពុងបើក — បើភ្លេចត្រង់នេះ វាត្រឡប់ទៅលើកទី១ជានិច្ច */
     if(saved.activeMtg != null){
       var __am = Number(saved.activeMtg);
@@ -51751,7 +51821,9 @@ function renderTypeFields(idx){
                '<button class="trk-del" data-dtax="'+idx+'.'+k+'" title="លុប">✕</button></label>';
     }).join('') +
       '<label style="flex:1 1 100%;"><button class="btn btn-outline" data-dtaxadd="'+idx+'" style="width:auto;">➕ បន្ថែមប្រភេទពន្ធ</button></label>' +
-      `<label class="trk-wide"><span class="trk-lb">សេចក្តីបញ្ជាក់លើពង្រាង</span>
+      `<label class="trk-wide"><span class="trk-lb">អត្ថបទបើកផ្នែកពង្រាង (កែបាន)</span>
+      ${txt('meetings.'+idx+'.draftIntro', 3)}</label>
+      <label class="trk-wide"><span class="trk-lb">សេចក្តីបញ្ជាក់លើពង្រាង</span>
       ${txt('meetings.'+idx+'.discussion', 5)}</label>`;
   } else if(t === 5){
     /* [stated] លទ្ធផលពង្រាងក៏ត្រូវរាយប្រភេទពន្ធដូចផ្នែកបង្ហាញព្រាងដែរ
@@ -51771,7 +51843,9 @@ function renderTypeFields(idx){
                '<button class="trk-del" data-dtax="'+idx+'.'+k+'" title="លុប">✕</button></label>';
     }).join('') +
       '<label style="flex:1 1 100%;"><button class="btn btn-outline" data-dtaxadd="'+idx+'" style="width:auto;">➕ បន្ថែមប្រភេទពន្ធ</button></label>' +
-      `<label>លទ្ធផល ${sel('meetings.'+idx+'.outcome', TRK_OUTCOME, '200px')}</label>
+      `<label class="trk-wide"><span class="trk-lb">អត្ថបទបើកផ្នែកពង្រាង (កែបាន)</span>
+      ${txt('meetings.'+idx+'.draftIntro', 3)}</label>
+      <label>លទ្ធផល ${sel('meetings.'+idx+'.outcome', TRK_OUTCOME, '200px')}</label>
       <label class="trk-wide"><span class="trk-lb">អត្ថបទលទ្ធផល (កែបាន)</span> ${txt('meetings.'+idx+'.outcomeText', 3)}</label>
       <label class="trk-wide"><span class="trk-lb">មូលហេតុ / កំណត់សម្គាល់</span> ${txt('meetings.'+idx+'.outcomeNote', 3)}</label>`;
   }
@@ -52218,8 +52292,8 @@ function buildMinutes(idx){
        អ្នកតំណាងបានយល់។ ⚠ ជួរប្រភេទពន្ធដែលទុកទទេ នៅតែបោះពុម្ពជាមួយ
        សញ្ញាចុចៗ ដើម្បីអោយគេសរសេរដោយដៃលើក្រដាសបាន។ */
     P.push({ t:'h', v: num() + 'ពង្រាងមូលដ្ឋាននៃការកំណត់ពន្ធឡើងវិញ' });
-    P.push({ t:'indent', v:'សវនករបានអញ្ជើញអ្នកតំណាងសហគ្រាសដើម្បីបង្ហាញមូលដ្ឋានពីសេចក្តីព្រាង'
-      + 'លើការកំណត់ពន្ធឡើងវិញ លើប្រភេទពន្ធដូចខាងក្រោម៖' });
+    /* ⚠ D135 ៖ អត្ថបទដែលគេកែដោយដៃឈ្នះ ; ទទេ ⇒ លំនាំដើម ។ */
+    P.push({ t:'indent', v: (String(mt.draftIntro || '').trim() || TRK_DRAFT_INTRO) });
     var dts = (mt.draftTaxes || []).filter(function(x){ return x && String(x.name || '').trim(); });
     if(dts.length){
       P.push({ t:'list', v: dts.map(function(x){
@@ -52238,9 +52312,9 @@ function buildMinutes(idx){
   /* --- stage 5: and answers -------------------------------------------- */
   if(t === 5){
     P.push({ t:'h', v: num() + 'លទ្ធផលនៃការបង្ហាញពង្រាងកំណត់ពន្ធឡើងវិញ' });
-    /* [stated] អត្ថបទទាំងពីរករណីចាប់ផ្តើមដូចផ្នែកបង្ហាញព្រាងបេះបិទ */
-    P.push({ t:'indent', v:'សវនករបានអញ្ជើញអ្នកតំណាងសហគ្រាសដើម្បីបង្ហាញមូលដ្ឋានពីសេចក្តីព្រាង'
-      + 'លើការកំណត់ពន្ធឡើងវិញ លើប្រភេទពន្ធដូចខាងក្រោម៖' });
+    /* [stated] អត្ថបទទាំងពីរករណីចាប់ផ្តើមដូចផ្នែកបង្ហាញព្រាងបេះបិទ
+       ⚠ D135 ៖ ហេតុនេះវាចែកថេរ និងវាលកែដៃដដែល ។ */
+    P.push({ t:'indent', v: (String(mt.draftIntro || '').trim() || TRK_DRAFT_INTRO) });
     var dts5 = (mt.draftTaxes || []).filter(function(x){ return x && String(x.name || '').trim(); });
     P.push({ t:'list', v: (dts5.length ? dts5 : [{name:'..............................', note:''}]).map(function(x){
       return String(x.name).trim() + ' ៖ ' + (String(x.note || '').trim() || '..............................');
@@ -55578,9 +55652,16 @@ function khWordsInt(n){
 function khRielWords(n){ return khWordsInt(n) + 'រៀលគត់'; }
 
 /* ---- ជំនួយបង្ហាញ ---- */
+/* ⭐⭐⭐ [stated] ២០២៦-១១-៣០ ( D96 ) ៖ «ករណីអវិជ្ជមានជួយដាក់រង្វង់ក្រចក ()
+   កុំប្រើលេខដក» ⇒ ទម្រង់គណនេយ្យ ៖ -87,484,536 ⇒ (87,484,536) ។
+   ⚠ ដាក់ត្រង់មុខងារបង្ហាញ ⇒ គ្រប់បន្ទាត់នៃឯកសារបរិយាយដើរតាមច្បាប់តែមួយ
+     ហើយតម្លៃដែលគណនាមិនប្រែសោះ ។ */
+function narrNeg(n){
+  return n < 0 ? '(' + (-n).toLocaleString('en-US') + ')' : n.toLocaleString('en-US');
+}
 function narrNum(v){
   const n = Math.round(Number(v) || 0);
-  return n.toLocaleString('en-US');
+  return narrNeg(n);
 }
 /* ⚠⚠ [stated] ២០២៦-០៨-១៧ ៖ «ករណីមិនមានតួលេខ មិនចាំបាច់ដាក់លេខសូន្យ (០)
    ទេ» ។ ក្នុងឯកសារបរិយាយ ជួរដេកទាំងអស់ត្រូវបោះពុម្ព ទោះគ្មានតួលេខ —
@@ -55591,7 +55672,7 @@ function narrNum(v){
    ត្រូវបង្ហាញ។ */
 function narrNumBlank(v){
   const n = Math.round(Number(v) || 0);
-  return n === 0 ? '' : n.toLocaleString('en-US');
+  return n === 0 ? '' : narrNeg(n);   /* D96 ៖ អវិជ្ជមាន ⇒ រង្វង់ក្រចក */
 }
 function narrRiel(v){ return narrNum(v) + ' ៛'; }
 /* ទទឹងមាតិកាក្នុងរូបគំរូ ៖ ៧៨២px លើទំព័រ ៩០៤px — គ្រប់ទីតាំងខាងក្រោម
@@ -56078,7 +56159,27 @@ function narrPrintHtml(runHead, c, grand, bodyHtml, docCls){
   return pages.map(function(p, i){
     /* បើគ្មានក្បាលទំព័រ ៖ លេខទំព័រចាប់ពី ១ និងប្រើទម្រង់សាមញ្ញ */
     const simple = !runHead;
-    return '<div class="rpt-page nr-doc ' + (docCls || '') + ' nr-page" style="--nr-sp:' +
+    /* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D108 ) ៖ «ជួយធ្វើតារាងនៃសន្លឹកទី១ឱ្យបាន
+       ពេញដូចរូបចុងក្រោយផង» ។
+       ⚠ កម្ពស់ទំនេររបស់ទំព័រត្រូវបានវាស់រួចហើយ ( `p.avail` ) ⇒ ដាក់វាជា
+         `min-height` លើតួទំព័រ រួច CSS ឱ្យតារាង `ar-info` ស្រូបកម្ពស់នៅសល់ ។
+       ⚠ ទំព័រទី ១ នៃរបាយការណ៍សវនកម្មប៉ុណ្ណោះ ⇒ ឯកសារផ្សេងមិនប៉ះ ។ */
+    /* ⚠⚠ កំណែទី ២ ៖ `min-height` លើតួទំព័រ ធ្វើឱ្យទំព័រ **ហៀរ ៥៩px**
+       ( វាស់បាន ៖ scrollHeight 1011 ធៀប clientHeight 952 ) ព្រោះ `avail`
+       មិនរាប់បញ្ចូលចន្លោះជុំវិញ ។ ⇒ ដោះចោល ហើយប្រើ flex វិញ ៖ សន្លឹក
+       ក្លាយជាជួរឈរ flex ហើយតួទំព័រស្រូបកន្លែងរវាងក្បាល និងជើងទំព័រ
+       ដោយស្វ័យប្រវត្តិ ⇒ គ្មានលេខអាថ៌កំបាំង គ្មានការហៀរ ។ */
+    /* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D122 ) ៖ កំហុសរបស់ D108 ។ ទំព័ររបាយការណ៍
+       **សង្ខេប** ពាក់ថ្នាក់ «ar-doc sm-doc» ទាំងពីរ ⇒ ការសាកល្បងចាស់ពិត
+       សម្រាប់វាដែរ ⇒ ទំព័រទី ១ នៃសង្ខេបក្លាយជា flex តាំងពី D108 ។
+       ⚠ ក្នុង flex margin មិនបត់ជាន់គ្នា ⇒ គម្លាតទ្វេ និងមិនស្មើគ្នា ;
+         ហើយទំព័រ **ហៀរ ១៥១px** ព្រោះ paginator វាស់ដោយ margin បត់ជាន់ ។
+       ⚠ D108 ខ្លួនឯងសរសេរថា «ទំព័រទី ១ នៃរបាយការណ៍សវនកម្មប៉ុណ្ណោះ» —
+         ត្រង់នេះគ្រាន់តែធ្វើតាមអ្វីដែលវាចង់បាន ។ */
+    var arFill = (i === 0 && String(docCls || '').indexOf('ar-doc') >= 0 &&
+                  String(docCls || '').indexOf('sm-doc') < 0);
+    return '<div class="rpt-page nr-doc ' + (docCls || '') + ' nr-page' +
+      (arFill ? ' ar-fillpg' : '') + '" style="--nr-sp:' +
       narrLhOf(i) + ';">' + runHead +
       '<div class="nr-body">' + p.blocks.join('') + '</div>' +
       narrRunFoot(c, grand, simple ? (i + 1) : (i + 2), total, simple) + '</div>';
@@ -56163,7 +56264,11 @@ function narrSplitTable(el, room){
   const tb = el.tBodies && el.tBodies[0];
   if(!tb) return null;
   const rows = Array.from(tb.rows);
-  if(rows.length < 5) return null;                 /* តូចពេក — កុំបំបែក */
+  /* ⭐ [stated] ២០២៦-១២-០១ ( D114 ) ៖ «អាចយកត្រឹមផ្នែកនៃតារាងខិតវាមក
+     ខាងលើបានទេ» ⇒ បន្ថយកម្រិតពី ៥ មក ៤ ជួរ ។ តារាងការធ្វេសប្រហែស
+     ត្រូវបានបដិសេធការបំបែក ហើយលោតទាំងមូលទៅទំព័របន្ទាប់ — នោះហើយជា
+     ទំព័រដែលនៅសល់តែចំណងជើង ។ */
+  if(rows.length < 4) return null;                 /* តូចពេក — កុំបំបែក */
   const thead = el.tHead;
   /* ⚠⚠ កុំប្រើ offsetTop ត្រង់នេះ ៖ សម្រាប់ <tr> វាត្រូវរាប់ធៀបនឹង
      **តារាង** មិនមែនធៀបនឹង offsetParent ដដែលនឹងតារាងទេ (វាស់បាន ៖ ជួរទី ១
@@ -56177,7 +56282,8 @@ function narrSplitTable(el, room){
     if(bottom > room - 2) break;
     keep = i + 1;
   }
-  if(keep < 3) return null;                        /* ជួរតិចពេកនៅទំព័រនេះ */
+  /* ⚠ ២ ជួរនៅ + ២ ជួរទៅ ៖ ច្បាប់ «កុំទុកជួរកំព្រាមួយ» នៅរក្សាដដែល ។ */
+  if(keep < 2) return null;                        /* ជួរតិចពេកនៅទំព័រនេះ */
   if(rows.length - keep < 2) return null;          /* សល់តិចពេក ⇒ រុញទាំងមូល */
   const mk = function(from, to){
     const t = el.cloneNode(false);
@@ -56374,8 +56480,17 @@ function narrPaginate(bodyHtml, runHead, c, grand, docCls){
            ជាងមុន។ ខ្ញុំបានឃើញរឿងនេះក្នុងម៉ូដែលតេស្តមុននឹងបញ្ជូន។ */
         var nextFits = false;
         try{ nextFits = hOf(atoms[idx]) <= avail; }catch(e){}
+        /* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D129 ) ៖ ចំណងជើង **រង** ក៏ត្រូវតែ
+           ធ្លាក់ជាមួយមាតិការបស់វាដែរ ។ បញ្ជីចាស់មានត្រឹមចំណងជើងកំពូល
+           ⇒ «- បញ្ហាដែលត្រូវតាមដានបន្ត» ( ar-h3m ) ឈរឯកានៅបាតទំព័រ ហើយ
+           តំបន់សរសេររបស់វាចុះទៅទំព័របន្ទាប់ ⇒ សញ្ញា «ចាប់ផ្តើមទំព័រ N»
+           ឈរកណ្តាលចំណងជើង និងអត្ថបទ ។
+           ⚠ ថ្នាក់ទាំងនេះជារបស់របាយការណ៍សវនកម្មប៉ុណ្ណោះ ⇒ បរិយាយ និង
+             សង្ខេប ដែលចែក paginator ដដែល មិនរងផលទេ ។ */
         if(nextFits && lastCls && (lastCls.contains('nr-h1') || lastCls.contains('nr-h2')
-                    || lastCls.contains('ar-h1') || lastCls.contains('sm-h1'))){
+                    || lastCls.contains('ar-h1') || lastCls.contains('sm-h1')
+                    || lastCls.contains('ar-h2') || lastCls.contains('ar-h3')
+                    || lastCls.contains('ar-h4'))){
           blocks.pop(); idx--;
         }
       }
@@ -57123,6 +57238,30 @@ function printNarr(){
    ឬវាយបញ្ចូលលើអេក្រង់ (contenteditable ដូចឯកសារបរិយាយ)។
    ========================================================================= */
 function arCk(on){ return on ? '☑' : '☐'; }
+/* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D133 ) ៖ «អាចចុចធីកបាន តែបានតែ១ ទេ ធីក
+   មួយណា កន្លែងផ្សេងទៀតបាត់» ⇒ ជម្រើសតែមួយក្នុងមួយក្រុម ។
+   ⚠ `contenteditable="false"` ៖ តួឯកសារកែបានទាំងមូល ⇒ បើមិនបិទ ការចុច
+     ដាក់ទស្សន៍ទ្រនិចចូលក្នុងតួអក្សរ ☐ ហើយអាចលុបវាដោយចៃដន្យ ។ */
+var AR_PICK_DEF = { legal: 'នីតិបុគ្គល', rate: 'ភាគរយ' };
+function arRck(g, v){
+  var cur;
+  try{
+    var m = (trkState.arPick || {});
+    cur = (m[g] !== undefined) ? m[g] : AR_PICK_DEF[g];
+  }catch(e){ cur = AR_PICK_DEF[g]; }
+  return '<span class="ar-rck" data-arrg="' + g + '" data-arrv="' +
+    String(v).replace(/"/g, '') + '" contenteditable="false" style="cursor:pointer"' +
+    ' title="ចុចដើម្បីជ្រើស ( បានតែ ១ ក្នុងមួយជួរ )">' + arCk(cur === v) + '</span>';
+}
+function arRatePct(){
+  var t = '20';
+  try{
+    var v = String(trkState.arRatePct == null ? '' : trkState.arRatePct).trim();
+    if(v) t = v;
+  }catch(e){}
+  return '<span class="ar-pct" data-arpct="1" contenteditable="true"' +
+    ' title="វាយកែភាគរយបាន">' + escML(t) + '</span>';
+}
 function arBlank(lines){
   /* [stated] លែងបង្កើតបន្ទាត់ចុចៗទុកជាមុនទៀតទេ — អ្នកប្រើចុះបន្ទាត់
      ខ្លួនឯងតាមតម្រូវការ (Enter បញ្ចូលការចុះបន្ទាត់ពិតរួចហើយ)។
@@ -57130,12 +57269,45 @@ function arBlank(lines){
   return '';
 }
 function arNum(v){ return narrNum(v); }
+/* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D113 ) ៖ «នៅផ្នែករបាយការណ៍នេះ បើសូន្យ
+   មិនបាច់ដាក់លេខសូន្យទេ blank វាចោល» ។
+   ⚠ កុំកែ `arNum` ខ្លួនឯង ៖ របាយការណ៍សង្ខេបហៅវាដែរ ⇒ នឹងប៉ះឯកសារ
+     ដែលអ្នកប្រើមិនបានស្នើ ។ ⇒ អ្នកជំនួយដាច់ដោយឡែក ប្រើតែក្នុង
+     របាយការណ៍សវនកម្ម ។
+   ⚠ `arRiel0` លុបឯកតា «៛» ចេញផងពេលតម្លៃទទេ បើមិនដូច្នោះក្រឡាទទេ
+     នៅសល់ «៛» ឯកោ ។ */
+function arNum0(v){ return narrNumBlank(v); }
+function arRiel0(v, sp){
+  var t = narrNumBlank(v);
+  return t === '' ? '' : (t + (sp ? ' ៛' : '៛'));
+}
 /* [stated] «...» ត្រូវលាតដល់ចុងខាងស្តាំ ៖ ប្រើបន្ទាត់បំពេញ មិនមែនតួអក្សរចុច
    ដែលប្រវែងមិនច្បាស់។ */
 function arDots(lines){
   var n = lines || 1, h = '';
   for(var i = 0; i < n; i++) h += '<div class="ar-dot"></div>';
   return h;
+}
+/* ⭐⭐⭐ [stated] ២០២៦-១១-៣០ ( D97 ) ៖ «ជួយធ្វើផ្នែកនេះដូចរូបភាពទី១
+   កុំឱ្យវានៅជិតគ្នាពេក ពីការិយបរិច្ឆេទគណនេយ្យត្រូវធ្វើសវនកម្ម ដល់ថ្ងៃបញ្ចប់» ។
+   បន្ទាត់មួយ ⇒ ធាតុនីមួយៗឈរជាជួរឈរ ដោយចន្លោះចែកស្មើគ្នា ( ច្បាប់ដដែល
+   នឹង `.ar-vi` ) ⇒ តួលេខលែងស្អិតនឹងស្លាក ។ */
+/* ⭐⭐⭐ [stated] ២០២៦-១១-៣០ ( D98 ) ៖ «01-11-2025 និង 30-11-2026 ជួយតម្រឹម
+   ឱ្យត្រង់ លេខ 01 និង 30» ។
+   ⚠ D97 រៀបជួរនីមួយៗដោយឡែក ⇒ ចន្លោះស្មើក្នុងជួរតែមួយ តែមិនស្មើរវាងជួរ
+     ( ស្លាកវែងខ្លីខុសគ្នា ) ⇒ តួលេខមិនត្រង់គ្នា ។
+   ⇒ ឥឡូវបញ្ចេញតែក្រឡា ហើយទាំង ៤ ជួររស់ក្នុង **ក្រឡាចត្រង្គតែមួយ**
+     ⇒ ជួរឈរតម្រឹមគ្នាគ្រប់ជួរ ។ */
+/* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D114 ) ៖ «អាចឱ្យវាយកជួរខ្លះមកលើបានទេ
+   ព្រោះវានៅសល់ចន្លោះធំ» ។
+   ⚠ paginator បំបែកតួឯកសារតាម **កូនកំពូល** ⇒ ពីមុន ៤ ជួរនេះរស់ក្នុង
+     ស្រោមតែមួយ ( កម្ពស់ ១២២px វាស់បាន ) ⇒ រុញទាំងបួនជាមួយគ្នា ។
+   ⇒ ឥឡូវជួរនីមួយៗមានស្រោមផ្ទាល់ខ្លួន ⇒ ៤ atom ⇒ យកជួរដែលល្មមមកលើបាន ។
+   ⚠ ការតម្រឹមជួរឈររក្សាដោយ `arSpFit()` ( វាស់ពេលរត់ ) — មើលទីនោះ ។ */
+function arSpread(parts, cls){
+  var h = '';
+  for(var i = 0; i < parts.length; i++) h += '<span>' + parts[i] + '</span>';
+  return '<div class="ar-sp-wrap ar-sp-row' + (cls ? ' ' + cls : '') + '">' + h + '</div>';
 }
 /* [stated] ថ្ងៃខែឆ្នាំ ៖ DD-MM-YYYY */
 function arDate(v){
@@ -57218,16 +57390,55 @@ function arLimitedPaidTable(){
     var amt = num(a.taxAmt != null ? a.taxAmt : a.amount);
     tot += amt;
     h.push('<tr><td class="c">' + escML(a.period || a.year || '') + '</td>',
-           '<td>' + arNum(amt) + ' ៛</td></tr>');
+           '<td>' + arRiel0(amt, true) + '</td></tr>');
   });
-  h.push('<tr class="b"><td class="c">សរុប</td><td>' + arNum(tot) + ' ៛</td></tr>',
+  h.push('<tr class="b"><td class="c">សរុប</td><td>' + arRiel0(tot, true) + '</td></tr>',
          '</tbody></table>');
+  return h.join('');
+}
+
+/* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D108 ) ៖ «ជួយបន្ថែម អក្សរ និង កន្លែងធីក
+   ដូចក្នុងរូបពីក្រោម តាមប្រភេទពន្ធ៖» ⇒ ៦ ប្រអប់ តាមទម្រង់ដើម ( ៣ ក្នុង
+   មួយជួរ ) ។ ⚠ ចុចធីកបាន តាមយន្តការ `ar-dck` ដែលមានស្រាប់ ⇒ រក្សាទុក
+   ក្នុង `trkState.arDocs` ហើយ `renderAudit` ភ្ជាប់អ្នកស្តាប់ឱ្យវារួចជាស្រេច ។ */
+var AR_SCOPE_TAX = ['ពន្ធកាត់ទុកទូទៅ', 'ពន្ធលើប្រាក់បៀវត្ស', 'អតប',
+                    'អាករពិសេស', 'អាករបំភ្លឺសាធារណៈ', 'ផ្សេងៗ'];
+function arScopeTax(){
+  var saved = {};
+  try{ saved = (trkState.arDocs || {}); }catch(e){}
+  var h = ['<div class="ar-tx2">'];
+  AR_SCOPE_TAX.forEach(function(n){
+    h.push('<span><span class="ar-dck" data-ardoc="' + String(n).replace(/"/g, '') +
+      '" style="cursor:pointer" title="ចុចដើម្បីធីក">' + arCk(!!saved[n]) + '</span> ' +
+      escML(n) + '</span>');
+  });
+  h.push('</div>');
   return h.join('');
 }
 
 function arPaidTable(years){
   var rows = [], tot = {};
+  /* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D103 ) ៖ «សាលកបត្រមានបង់ពន្ធ ហេតុអ្វី
+     ផ្នែកនេះមិនមានការបង់?» ។
+     ⚠⚠ មូលហេតុ ៖ ផ្លូវចាស់អាន `taxPaidDed` = ចំនួនដែល **ត្រូវដកចេញ**
+       មិនមែនចំនួន **បានបង់** ។ តាំងពី ២០២៦-១០-០១ វាត្រឡប់ ០ សម្រាប់ពន្ធ
+       គ្រប់ប្រភេទក្រៅពី ពលច និង អតប ( តាមការស្នើរបស់អ្នក ) ⇒ តារាងទទេ ។
+       ហើយ ពលច/អតប មិននៅក្នុង `state.taxes` ទេ ⇒ បាត់ដែរ ។
+     ⇒ អានពីសាលកបត្រផ្ទាល់ — ប្រភពតែមួយនឹងផ្ទាំង «ប្រចាំឆ្នាំ» ។ */
   try{
+    var md = (window.__mtrAnnualByTax && window.__mtrAnnualByTax()) || null;
+    if(md && md.rows && md.rows.length){
+      md.rows.forEach(function(r){
+        var v = {}, any = 0;
+        years.forEach(function(y){
+          var p = +((r.byYear || {})[String(y)]) || 0;
+          v[y] = p; any += p;
+        });
+        if(any) rows.push({ name: r.tax, v: v, sum: any });
+      });
+    }
+  }catch(e){}
+  if(!rows.length) try{
     var st = window.CalcCard.state;
     (st.taxes || []).forEach(function(t){
       var v = {}, any = 0;
@@ -57247,19 +57458,21 @@ function arPaidTable(years){
     if(!perAR && years && years.length) perAR = years[0] + '-' + years[years.length-1];
     return '<div class="ar-note">✳ គ្មានប្រាក់ពន្ធបានបង់ក្នុងការិយសវនកម្ម ' + escML(perAR) + '</div>';
   }
-  var h = ['<table class="ar-tbl"><thead><tr><th>ប្រភេទពន្ធដែលបានបង់</th>'];
+  /* ⭐ [stated] ២០២៦-១២-០១ ( D105 ) ៖ ស្លាក «ប្រភេទពន្ធដែលបានបង់» និង
+     «សរុប» ⇒ Khmer OS Muol Light ។ ឆ្នាំ និងតួលេខមិនប៉ះ ។ */
+  var h = ['<table class="ar-tbl"><thead><tr><th class="ar-moul">ប្រភេទពន្ធដែលបានបង់</th>'];
   years.forEach(function(y){ h.push('<th>' + y + '</th>'); });
-  h.push('<th>សរុប</th></tr></thead><tbody>');
+  h.push('<th class="ar-moul">សរុប</th></tr></thead><tbody>');
   var grand = 0;
   rows.forEach(function(r){
     h.push('<tr><td class="l">' + escML(r.name) + '</td>');
-    years.forEach(function(y){ h.push('<td>' + arNum(r.v[y]) + '</td>'); tot[y] = (tot[y] || 0) + r.v[y]; });
-    h.push('<td>' + arNum(r.sum) + '</td></tr>');
+    years.forEach(function(y){ h.push('<td>' + arNum0(r.v[y]) + '</td>'); tot[y] = (tot[y] || 0) + r.v[y]; });
+    h.push('<td>' + arNum0(r.sum) + '</td></tr>');
     grand += r.sum;
   });
-  h.push('<tr class="b"><td class="c">សរុប</td>');
-  years.forEach(function(y){ h.push('<td>' + arNum(tot[y] || 0) + '</td>'); });
-  h.push('<td>' + arNum(grand) + '</td></tr></tbody></table>');
+  h.push('<tr class="b"><td class="c ar-moul">សរុប</td>');
+  years.forEach(function(y){ h.push('<td>' + arNum0(tot[y] || 0) + '</td>'); });
+  h.push('<td>' + arNum0(grand) + '</td></tr></tbody></table>');
   return h.join('');
 }
 
@@ -57287,16 +57500,16 @@ function arResultTable(){
   });
   var h = ['<table class="ar-tbl"><thead><tr><th style="width:44px">ល.រ</th><th>ប្រភេទពន្ធ</th>',
     '<th>ប្រាក់ពន្ធ</th><th>ពន្ធបន្ថែម</th><th>ការប្រាក់</th><th>សរុប</th></tr></thead><tbody>',
-    '<tr class="b"><td colspan="2" class="c">សរុបរួម</td><td>', arNum(gT), '៛</td><td>', arNum(gA),
-    '៛</td><td>', arNum(gI), '៛</td><td>', arNum(gS), '៛</td></tr>'];
+    '<tr class="b"><td colspan="2" class="c">សរុបរួម</td><td>', arRiel0(gT), '</td><td>', arRiel0(gA),
+    '</td><td>', arRiel0(gI), '</td><td>', arRiel0(gS), '</td></tr>'];
   live.forEach(function(r, i){
     var t = 0, a = 0, n = 0, s = 0;
     years.forEach(function(y){
       t += +r.tax[y] || 0; a += +r.add[y] || 0; n += +r.int[y] || 0; s += +r.tot[y] || 0;
     });
     h.push('<tr><td class="c">' + (i + 1) + '</td><td class="l">- ' + escML(r.name) + '</td>',
-      '<td>' + arNum(t) + '៛</td><td>' + arNum(a) + '៛</td>',
-      '<td>' + arNum(n) + '៛</td><td>' + arNum(s) + '៛</td></tr>');
+      '<td>' + arRiel0(t) + '</td><td>' + arRiel0(a) + '</td>',
+      '<td>' + arRiel0(n) + '</td><td>' + arRiel0(s) + '</td></tr>');
   });
   h.push('</tbody></table>');
   return h.join('');
@@ -57326,6 +57539,84 @@ function arCodeOf(name){
   if(/ប្រថាប់ត្រា/.test(n))            return 'STAMP';
   if(/រាំងស្ទះ/.test(n))              return 'រាំងស្ទះ';
   return 'TOI';
+}
+
+/* ⭐⭐⭐ [stated] ២០២៦-១១-៣០ ( D99 ) ៖ «យកពីជំហានទី៥ និងទី៨» ។
+   សរុបប្លុកជំហានទី៨ តាមលេខយោង ( E18 បន្ទុកបញ្ចូលមកវិញ · E31 បន្ទុកកាត់ចេញ ) ។
+   ⚠ `window.__toiStep8Blocks()` ត្រឡប់ `amt` ជា **សរុបរបស់ប្លុក** ក្នុងឆ្នាំ
+     នីមួយៗ ⇒ មិនបាច់បូក items ឡើងវិញ ( បូកវានឹងស្ទួន ) ។ */
+function arStep8Tot(ref){
+  var out = {};
+  try{
+    ((window.__toiStep8Blocks && window.__toiStep8Blocks()) || []).forEach(function(b){
+      if(String(b.ref || '').toUpperCase() !== ref) return;
+      Object.keys(b.amt || {}).forEach(function(y){ out[y] = (+b.amt[y] || 0); });
+    });
+  }catch(e){}
+  return out;
+}
+
+/* ⭐⭐⭐ ឃ · សម្រង់គណនីមិនប្រក្រតី ⇒ គណនីលទ្ធផល ប្រចាំឆ្នាំ ២ ជួរឈរ ។ */
+function arAbnormalPL(years){
+  var res = null;
+  try{
+    if(window.CalcCard && CalcCard.autoFill) CalcCard.autoFill(true);
+    res = CalcCard.compute();
+  }catch(e){}
+  if(!res || !res.y) return '';
+  var addIn  = arStep8Tot('E31');   /* បន្ទុកត្រូវបញ្ចូល */
+  var cutOut = arStep8Tot('E18');   /* បន្ទុកត្រូវកាត់ចេញ */
+  var any = false, cards = [];
+
+  years.forEach(function(y){
+    var o = res.y[y] || {};
+    var turnD = +o.turnDecl || 0;
+    var find  = +o.findAll  || 0;
+    var turnR = turnD + find;
+    var expD  = +o.expDecl  || 0;
+    var ai    = +addIn[y]   || 0;
+    var co    = +cutOut[y]  || 0;
+    var expR  = expD + ai - co;
+    if(turnD || find || expD || ai || co) any = true;
+
+    var row = function(lb, v, cls){
+      /* ⭐ [stated] ២០២៦-១២-០១ ( D106 ) ៖ ខ្ទង់លេខត្រង់ជួរគ្នា ទោះមាន
+         រង្វង់ក្រចកឬអត់ ⇒ សញ្ញាបិទព្យួរចេញក្រៅជួរឈរ ។ */
+      var txt = narrNumBlank(v);
+      var neg = (String(txt).charAt(0) === '(');
+      return '<div class="ar-abr' + (cls ? ' ' + cls : '') + '">' +
+        '<span>' + lb + '</span><span>=</span>' +
+        '<span' + (neg ? ' class="ar-abneg"' : '') + '>' + txt + '</span>' +
+        '<span>៛</span></div>';
+    };
+    cards.push('<div class="ar-abc">' +
+      '<div class="ar-abh">ឆ្នាំ ' + escML(String(y)) + '</div>' +
+      row('ផលបានប្រកាស', turnD) +
+      row('ផលរកឃើញ', find) +
+      row('ផលកំណត់ឡើងវិញ', turnR, 'ar-abt') +
+      '<div class="ar-abgap"></div>' +
+      row('បន្ទុកបានប្រកាស', expD) +
+      row('បន្ទុកត្រូវបញ្ចូល', ai) +
+      row('បន្ទុកត្រូវកាត់ចេញ', co) +
+      row('បន្ទុកកំណត់ឡើងវិញ', expR, 'ar-abt ar-abb') +
+      '<div class="ar-abgap"></div>' +
+      row('✳ លទ្ធផលកំណត់ឡើងវិញ', turnR - expR, 'ar-abb ar-abs') +
+      row('✳ លទ្ធផលបានប្រកាស', turnD - expR, 'ar-abs') +
+      '</div>');
+  });
+  if(!any) return '';
+  /* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D117 ) ៖ «នៅផ្នែកនេះក៏នៅសល់ចំហរ» ។
+     ⚠ ពីមុនកាតគ្រប់ឆ្នាំរស់ក្នុងក្រឡាចត្រង្គតែមួយ ⇒ atom តែមួយ ⇒ ៤ ឆ្នាំ
+       ( ២ ជួរដេក ) រុញចុះជាមួយគ្នាទាំងអស់ ⇒ ចន្លោះទទេធំ ។
+     ⇒ ស្រោមមួយក្នុងមួយជួរដេក ( ២ ឆ្នាំ ) ⇒ paginator ទុកជួរដែលល្មមនៅលើ ។
+     ⚠ បំបែកត្រឹមជួរដេក មិនមែនត្រឹមកាត ៖ កាត ២ ឈរក្បែរគ្នាជាទម្រង់ដើម ។
+     ⚠ ការតម្រឹម និងគម្លាតមិនរើ ៖ ជួរឈរជា `1fr 1fr` ធៀបនឹងឪពុកដដែល ហើយ
+       margin 4px/8px បត់ជាន់គ្នាជា 8px = `row-gap` ចាស់បេះបិទ ។ */
+  var out = [], i;
+  for(i = 0; i < cards.length; i += 2){
+    out.push('<div class="ar-ab">' + cards.slice(i, i + 2).join('') + '</div>');
+  }
+  return out.join('');
 }
 
 function arFindingsTable(years){
@@ -57370,7 +57661,7 @@ function arFindingsTable(years){
       '<td class="l">' + (o.refs.length
         ? o.refs.map(function(x){ return '<div class="ar-ref1">' + escML(x) + '</div>'; }).join('')
         : '') + '</td>',
-      '<td>' + arNum(o.amt) + ' ៛</td></tr>');
+      '<td>' + arRiel0(o.amt, true) + '</td></tr>');
     last = o.y;
   });
   h.push('</tbody></table>');
@@ -57382,6 +57673,36 @@ function arBody(){
   /* [stated] ២០២៦-១០-២៩ ៖ ឆ្នាំតាមកម្មវិធីដែលកំពុងជ្រើស — មើល `arYears()` */
   var years = arYears();
   var H = [];
+  /* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D118 ) ៖ «ចាប់ពី II … ដល់ VI … អាចចុះ
+     បន្ទាត់ពីខាងលើបានផង នៃផ្នែកនីមួយៗ ងាយស្រួលក្នុងការទំលាក់ទំព័រ» ។
+     ⚠ បន្ទាត់ទទេនីមួយៗជាធាតុកំពូលដាច់ដោយឡែក ⇒ paginator រាប់វាដូចអក្សរ
+       ⇒ បន្ថែមរហូតទំព័រពេញ នោះចំណងជើងធ្លាក់ទៅទំព័របន្ទាប់ទាំងមូល ។
+     ⚠ ប្រកាសត្រង់នេះ ( មុនផ្នែក I ) ព្រោះផ្នែក II ប្រើវាមុនគេ ។ */
+  var arGapMap = {};
+  try{ arGapMap = (trkState.arGap || {}); }catch(e){}
+  var arGapN = function(k){
+    var n = Math.round(+arGapMap[k] || 0);
+    return (n > 0) ? Math.min(12, n) : 0;
+  };
+  /* ⚠⚠ [stated] ២០២៦-១២-០១ ( D126 ) ៖ លេខរៀង `data-argi` ចាំបាច់ ៖
+     `narrMarkPages` រកធាតុចាប់ផ្តើមទំព័រដោយប្រៀបធៀប outerHTML ឱ្យដូចគ្នា
+     បេះបិទ ⇒ បន្ទាត់ទទេដូចគ្នាទាំងអស់ធ្វើឱ្យវាប៉ះបន្ទាត់ខុស ហើយសញ្ញា
+     «ចាប់ផ្តើមទំព័រ N» ឈរកន្លែងចាស់ ។
+     ⚠ លំដាប់គុណលក្ខណៈត្រូវដូចនឹងអ្នកចាត់ការចុច ៖ class · data-argap ·
+       data-argi · contenteditable ។ */
+  var arGapLines = function(k){
+    var n = arGapN(k), h = '', i;
+    for(i = 0; i < n; i++){
+      h += '<div class="ar-gapln" data-argap="' + k + '" data-argi="' + (i + 1) +
+           '" contenteditable="false"></div>';
+    }
+    return h;
+  };
+  var arGapTog = function(k){
+    return '<span class="ar-wtog ar-gtog' + (arGapN(k) === 0 ? ' ar-wtog-off' : '') +
+      '" data-argap="' + k +
+      '" title="ចុចម្តង = ចុះបន្ទាត់ទទេ ១ ជួរខាងលើចំណងជើង ។ គ្រប់ ១២ ហើយចុចម្តងទៀត = ត្រឡប់ទៅ ០">↵</span>';
+  };
 
   /* ---------- ក្បាលឯកសារ ---------- */
   /* [stated] ១+២ ៖ ប្រើក្បាលឯកសារពិត (ត្រា + ជ្វេងតុបតែង) ហើយបន្ថែម
@@ -57434,12 +57755,12 @@ function arBody(){
       escML(c.period || '') + '</td></tr></tbody></table>');
 
   /* ---------- I ---------- */
-  H.push('<div class="ar-h1">I - <u>ព័ត៌មានទាក់ទងសហគ្រាស</u></div>');
+  H.push('<div class="ar-h1"><span class="ar-rn">I</span> - <u>ព័ត៌មានទាក់ទងសហគ្រាស</u></div>');
   /* [stated] ៤ ៖ គម្លាតដូចរូប */
   /* [stated] ជួរនេះចែកដូចតារាង ៖ ៥២% ឆ្វេង · ៤៨% ស្តាំ ដូច្នេះ
      «សំណុំឯកសារ…» ធ្លាក់ចំកណ្តាលត្រង់នឹង «លេខអត្តសញ្ញាណកម្ម…» */
   H.push('<div class="ar-src"><div class="ar-src-l">សម្រង់ពី ៖ &nbsp;&nbsp;' +
-    arCk(true) + ' ទិន្នន័យរបស់អគ្គនាយកដ្ឋានពន្ធដារ</div>' +
+    arCk(true) + ' ទិន្នន័យរបស់អង្គភាពពន្ធដារ</div>' +
     '<div class="ar-src-r">' + arCk(true) + ' សំណុំឯកសាររបស់អ្នកជាប់ពន្ធ</div></div>');
   /* បន្ទាត់ថេរ ៖ បើគ្មានទិន្នន័យ សរសេរ «គ្មាន» ជាប់គ្នា មិនទុកទទេទេ */
   var V = function(v){ v = (v == null ? '' : String(v)).trim(); return v ? escML(v) : 'គ្មាន'; };
@@ -57449,12 +57770,16 @@ function arBody(){
   };
   H.push('<table class="ar-tbl ar-box ar-info"><tbody>' +
     /* ៥ ៖ ឈ្មោះ និងឡាតាំង កម្ពស់ស្មើគ្នា ទុកចន្លោះឈ្មោះវែង */
-    '<tr><td class="l eq">ឈ្មោះសហគ្រាស ៖ <b class="ar-muol">' + escML(c.name || '') + '</b></td>' +
+    /* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D111 ) ៖ ឈ្មោះវែងចុះបន្ទាត់ត្រូវធ្លាក់
+       ត្រង់ក្រោមឈ្មោះ មិនមែនក្រោមស្លាក ⇒ បំបែកជា ២ ជួរឈរ ។ */
+    '<tr><td class="l eq"><div class="ar-nrow"><span class="ar-nk">ឈ្មោះសហគ្រាស ៖</span>' +
+      '<b class="ar-muol ar-nv">' + escML(c.name || '') + '</b></div></td>' +
     '<td class="c eq">លេខអត្តសញ្ញាណកម្មសារពើពន្ធ<br><b>' + escML(c.tin || '') + '</b></td></tr>' +
     /* [stated] ឡាតាំង ២ ជួរ ហើយបំពេញពី Data Entry (extraCompanyInfo.latinName)
        ដែលជាកន្លែងវាយពិត — ci.latin ជារឿយៗទទេ។ */
-    '<tr><td class="l eq2">ជាអក្សរឡាតាំង ៖ ' +
-      escML(ci.latin || ci.latinName || (window.__toiLatinName || '')) + '</td>' +
+    '<tr><td class="l eq2"><div class="ar-nrow"><span class="ar-nk">ជាអក្សរឡាតាំង ៖</span>' +
+      '<span class="ar-nv">' +
+      escML(ci.latin || ci.latinName || (window.__toiLatinName || '')) + '</span></div></td>' +
     /* ៩ ៖ ធីករួច */
     '<td class="l">សហគ្រាសបានធ្វើបច្ចុប្បន្នភាពរួចរាល់ជាស្ថាពរ ៖ &nbsp;' + arCk(true) + '</td></tr>' +
     /* ៦ ៖ ៣ ជួរគត់ មិនចុះបន្ទាត់ */
@@ -57462,8 +57787,11 @@ function arBody(){
       /* [stated] ឈ្មោះម្ចាស់/នាយកមាននៅ Data Entry ៖ វាលពិតគឺ owner
          (អានពី «ឈ្មោះអភិបាល») ; director ជាឈ្មោះដែលខ្ញុំសន្មតខុស។ */
       row('ឈ្មោះម្ចាស់/នាយក', '<b>' + V(ci.owner || ci.director || ci.ownerName) + '</b>') +
-      row('កាលបរិច្ឆេទចុះបញ្ជីនៅក្រសួងពាណិជ្ជកម្ម', V(ci.commerceRegDate)) +
-      row('កាលបរិច្ឆេទចុះបញ្ជីនៅអគ្គនាយកដ្ឋានពន្ធដារ', V(ci.taxRegDate)) +
+      /* ⭐ [stated] ២០២៦-១២-០១ ( D134 ) ៖ «កែមកដាក់ ថ្ងៃខែឆ្នាំ កុំដាក់
+         ឆ្នាំខែថ្ងៃ» ⇒ ថ្ងៃពីប្រអប់ type=date ចេញជា ISO ( 2025-05-19 ) ។
+         `arDate()` បម្លែងទាំង ISO និង DD-MM-YYYY ⇒ ថ្ងៃខែឆ្នាំជានិច្ច ។ */
+      row('កាលបរិច្ឆេទចុះបញ្ជីនៅក្រសួងពាណិជ្ជកម្ម', V(arDate(ci.commerceRegDate))) +
+      row('កាលបរិច្ឆេទចុះបញ្ជីនៅអគ្គនាយកដ្ឋានពន្ធដារ', V(arDate(ci.taxRegDate))) +
     '</td>' +
     /* ១០ + ១១ ៖ អាសយដ្ឋាន និងពេលចុះបញ្ជី ២ ជួរនីមួយៗ */
     /* [stated] អាសយដ្ឋាន · ពេលចុះបញ្ជី · ផ្លាស់ប្តូរបានប្រកាស ·
@@ -57487,12 +57815,15 @@ function arBody(){
       row('ប្រភេទផលិតផល/ទំនិញ/សេវា សំខាន់ៗ', V(ci.products), 3) +
       row('ការផ្លាស់ប្តូរសកម្មភាព', V(ci.activityChange), 2) +
       '<div class="ar-r"><span class="ar-rk">ទ្រង់ទ្រាយគតិយុត្តិ ៖</span><span class="ar-rv">' +
-        arCk(true) + ' នីតិបុគ្គល &nbsp;&nbsp;' + arCk(false) + ' វិនិយោគ &nbsp;&nbsp;' +
-        arCk(false) + ' រូបវន្តបុគ្គល</span></div>' +
+        arRck('legal', 'នីតិបុគ្គល') + ' នីតិបុគ្គល &nbsp;&nbsp;' +
+        arRck('legal', 'វិនិយោគ') + ' វិនិយោគ &nbsp;&nbsp;' +
+        arRck('legal', 'រូបវន្តបុគ្គល') + ' រូបវន្តបុគ្គល</span></div>' +
       '<div class="ar-r"><span class="ar-rk ar-rk-x"></span><span class="ar-rv">' +
-        arCk(false) + ' សហគ្រាសផ្ទេរពីអ្នកជាប់ពន្ធតូច</span></div>' +
+        arRck('legal', 'សហគ្រាសផ្ទេរពីអ្នកជាប់ពន្ធតូច') +
+        ' សហគ្រាសផ្ទេរពីអ្នកជាប់ពន្ធតូច</span></div>' +
       '<div class="ar-r"><span class="ar-rk">អត្រាពន្ធលើប្រាក់ចំណូល ៖</span><span class="ar-rv">' +
-        arCk(false) + ' កំណើន &nbsp;&nbsp;' + arCk(true) + ' ភាគរយ 20%</span></div>' +
+        arRck('rate', 'កំណើន') + ' កំណើន &nbsp;&nbsp;' +
+        arRck('rate', 'ភាគរយ') + ' ភាគរយ ' + arRatePct() + '%</span></div>' +
     '</td>' +
     /* ១២ + ១៣ + ១៤ ៖ ២ ជួរនីមួយៗ */
     '</tr>' +
@@ -57512,27 +57843,43 @@ function arBody(){
     '</tbody></table>');
 
   /* ---------- II ---------- */
-  H.push('<div class="ar-h1 ar-brk">II - <u>ប្រភេទ និងព្រំដែននៃការធ្វើសវនកម្ម</u></div>');
+  /* ⚠ D118 ៖ ផ្នែក II មាន `ar-brk` = ការបំបែកទំព័របង្ខំ ⇒ វាចាប់ផ្តើម
+     ទំព័រថ្មីរួចស្រេច ⇒ បន្ទាត់ទទេខាងលើទៅនៅចុងទំព័រមុន ។ */
+  H.push(arGapLines('s2') +
+    '<div class="ar-h1 ar-brk"><span class="ar-rn">II</span> - <u>ប្រភេទ និងព្រំដែននៃការធ្វើសវនកម្ម</u>' +
+    arGapTog('s2') + '</div>');
   H.push('<table class="ar-tbl ar-box"><tbody>' +
     '<tr><td class="l">ប្រភេទសវនកម្ម ៖</td><td class="l">' + arCk(true) + ' សវនកម្មពេញលេញ</td>' +
     '<td class="l">' + arCk(false) + ' សវនកម្មមានកម្រិត</td></tr>' +
     '<tr><td class="l">ព្រំដែននៃការធ្វើសវនកម្ម ៖</td><td class="l">' + arCk(true) + ' គ្រប់ប្រភេទពន្ធ</td>' +
-    '<td class="l">' + arCk(false) + ' តាមប្រភេទពន្ធ</td></tr>' +
+    '<td class="l">' + arCk(false) + ' តាមប្រភេទពន្ធ ៖' + arScopeTax() + '</td></tr>' +
     '</tbody></table>');
 
   /* ---------- III ---------- */
-  H.push('<div class="ar-h1">III - <u>ភារកិច្ចសារពើពន្ធ</u> &nbsp;&nbsp;សម្រង់ពី ៖ ' +
-    arCk(true) + ' លិខិតប្រកាសសារពើពន្ធ &nbsp;&nbsp;' + arCk(true) + ' ឯកសារផ្សេងៗទៀត</div>');
+  /* ⭐ [stated] ២០២៦-១២-០១ ( D103 ) ៖ «សម្រង់ពី ៖ ☑ … ☑ …» ⇒ Khmer OS
+     Siemreap ( ចំណងជើង III នៅជា Muol Light ដដែល ) ។ */
+  H.push(arGapLines('s3') +
+    '<div class="ar-h1"><span class="ar-rn">III</span> - <u>ភារកិច្ចសារពើពន្ធ</u> &nbsp;&nbsp;' +
+    '<span class="ar-srq">សម្រង់ពី ៖ ' +
+    arCk(true) + ' លិខិតប្រកាសសារពើពន្ធ<span class="ar-gap2"></span>' + arCk(true) +
+    ' ឯកសារផ្សេងៗទៀត</span>' + arGapTog('s3') + '</div>');
   H.push(arPaidTable(years));
   var hasLp = arHasLimitedPaid();
-  H.push('<p class="ar-p">✳ ប្រាក់ពន្ធបានបង់កំណត់ដោយនាយកដ្ឋានគ្រប់គ្រងអ្នកជាប់ពន្ធធំ ឬសាខាពន្ធដារខេត្ត/ខណ្ឌ ៖ ' +
-    '&nbsp;&nbsp;' + arCk(hasLp) + ' មាន &nbsp;&nbsp;' + arCk(!hasLp) + ' គ្មាន</p>');
+  /* ⭐ [stated] ២០២៦-១២-០១ ( D103 ) ៖ បន្ទាត់នេះ ⇒ Khmer OS Muol Light ។ */
+  H.push('<p class="ar-p ar-moul">✳ ប្រាក់ពន្ធបានបង់កំណត់ដោយនាយកដ្ឋានគ្រប់គ្រងអ្នកជាប់ពន្ធធំ ឬសាខាពន្ធដារខេត្ត/ខណ្ឌ ៖ ' +
+    '<span class="ar-srq">&nbsp;&nbsp;' + arCk(hasLp) + ' មាន' +
+    '<span class="ar-gap2"></span>' + arCk(!hasLp) + ' គ្មាន</span></p>');
   H.push(arLimitedPaidTable());
   /* [stated] «ការផ្គុំព័ត៌មាន» មិនមែន «ការធ្វើ» ; ទុកចន្លោះចុចៗអោយវាយ */
-  H.push('<div class="ar-fill-row"><span>✳ ការផ្គុំព័ត៌មាន ៖</span><span class="ar-dot"></span></div>');
+  /* ⭐ [stated] ២០២៦-១២-០១ ( D103 ) ៖ ស្លាកប៉ុណ្ណោះជា Muol Light —
+     អក្សរដែលវាយលើបន្ទាត់ចុចៗនៅជាអក្សរធម្មតាដដែល ។ */
+  H.push('<div class="ar-fill-row"><span class="ar-moul">✳ ការផ្គុំព័ត៌មាន ៖</span>' +
+    '<span class="ar-dot"></span></div>');
 
   /* ---------- IV ---------- */
-  H.push('<div class="ar-h1">IV - <u>ការធ្វើសវនកម្មដល់ទីកន្លែង</u></div>');
+  H.push(arGapLines('s4') +
+    '<div class="ar-h1"><span class="ar-rn">IV</span> - <u>ការធ្វើសវនកម្មដល់ទីកន្លែង</u>' +
+    arGapTog('s4') + '</div>');
   H.push('<div class="ar-h2">១ - <u>ស្ថានភាពទូទៅ</u></div>');
   /* [stated] «គណនេយ្យឯករាជ្យ» ; បំពេញឈ្មោះស្នងការពីជំហានទី១ បើមាន */
   var indep = '';
@@ -57545,17 +57892,25 @@ function arBody(){
   var d1 = arDate(ci.auditStartDate), d2 = arDate(ci.auditEndDate);
   var nno = ci.noticeNo || ci.progNoticeNo || '';
   var ndt = arDate(ci.noticeDate || ci.progNoticeDate || '');
-  H.push('<div class="ar-l">- ការិយបរិច្ឆេទគណនេយ្យត្រូវធ្វើសវនកម្ម ៖ គិតចាប់ពីថ្ងៃទី ' +
-    escML(d1) + ' ដល់ ' + escML(d2) + '</div>');
-  H.push('<div class="ar-l">- លិខិតជូនដំណឹងស្តីពីសវនកម្មសារពើពន្ធលេខ ៖ ' + escML(nno) +
-    ' ត្រូវចេញ ' + escML(ndt) + ' បានចេញ ' + escML(ndt) + '</div>');
-  H.push('<div class="ar-l">- ថ្ងៃចាប់ផ្តើមធ្វើសវនកម្ម ៖ ត្រូវផ្តើមថ្ងៃទី ' + escML(d1) +
-    ' បានចាប់ផ្តើម ' + escML(d1) + '</div>');
-  H.push('<div class="ar-l">- ថ្ងៃបញ្ចប់ការធ្វើសវនកម្ម ៖ ត្រូវបញ្ចប់ថ្ងៃទី ' + escML(d2) +
-    ' បានបញ្ចប់ ' + escML(d2) + '</div>');
+  /* ⭐ D97/D98 ៖ ធាតុបែងចែកតាមទម្រង់ដើម ហើយទាំង ៤ ជួររស់ក្នុងក្រឡាចត្រង្គ
+     តែមួយ ⇒ ជួរឈរតម្រឹមត្រង់គ្នាគ្រប់ជួរ ។ */
+  /* ⚠ D114 ៖ លែងមានស្រោមរួម ⇒ ជួរនីមួយៗជា atom ដាច់ដោយឡែក ។
+     ⚠ ជួរទី ២ រក្សាការតម្រឹមស្តាំលើក្រឡាចុងក្រោយ ( D102 ) តាមថ្នាក់
+       `ar-sp-r4` ជំនួស `nth-child(8)` ដែលលែងដើរ ។ */
+  H.push(
+    arSpread(['- ការិយបរិច្ឆេទគណនេយ្យត្រូវធ្វើសវនកម្ម ៖ គិតចាប់ពីថ្ងៃទី',
+              escML(d1), 'ដល់', escML(d2)]) +
+    arSpread(['- លិខិតជូនដំណឹងស្តីពីសវនកម្មសារពើពន្ធលេខ ៖', escML(nno),
+              'ត្រូវចេញ ' + escML(ndt), 'បានចេញ ' + escML(ndt)], 'ar-sp-r4') +
+    arSpread(['- ថ្ងៃចាប់ផ្តើមធ្វើសវនកម្ម ៖ ត្រូវផ្តើមថ្ងៃទី', escML(d1),
+              'បានចាប់ផ្តើម', escML(d1)]) +
+    arSpread(['- ថ្ងៃបញ្ចប់ការធ្វើសវនកម្ម ៖ ត្រូវបញ្ចប់ថ្ងៃទី', escML(d2),
+              'បានបញ្ចប់', escML(d2)]));
   /* [stated] មូលហេតុយឺតយ៉ាវ ៖ បន្ទាត់ដល់ចុង + ៣ ជួរបន្ថែម */
-  H.push('<div class="ar-fill-row ar-l2"><span>- មូលហេតុយឺតយ៉ាវ ៖</span><span class="ar-dot"></span></div>' +
-    '<div class="ar-l2">' + arDots(3) + '</div>');
+  /* ⭐ D97 ៖ «spacing វាស្មើគ្នា» ⇒ ថ្នាក់ `ar-dly` ឱ្យបន្ទាត់ទី ១ មានកម្ពស់
+     និង margin ដូចបន្ទាត់ ២-៣-៤ បេះបិទ ។ */
+  H.push('<div class="ar-fill-row ar-l2 ar-dly"><span>- មូលហេតុយឺតយ៉ាវ ៖</span><span class="ar-dot"></span></div>' +
+    '<div class="ar-l2 ar-dlym">' + arDots(3) + '</div>');
 
   H.push('<div class="ar-h2">២ - <u>ការវិភាគលើបញ្ជីគណនេយ្យ</u></div>');
   H.push('<div class="ar-h3">ក - <u>ឯកសារជាមូលដ្ឋានគណនេយ្យដែលបានបង្ហាញ</u></div>');
@@ -57600,9 +57955,44 @@ function arBody(){
   /* [stated] ចន្លោះទុកបំពេញ ៖ ខ វិសាលភាពនៃសវនកម្ម */
   /* [stated] «តារាងតុល្យការ … ខ វិសាលភាព» ត្រូវនៅជាប់គ្នា — ដកការបំបែកចេញ */
   H.push('<div class="ar-h3">ខ - <u>វិសាលភាពនៃសវនកម្ម</u></div>');
-  H.push('<div class="ar-h4">ខ១ - <i>ឯកសារ និងកំណត់ត្រាបានពិនិត្យ</i></div>' + arBlank(2));
-  H.push('<div class="ar-h4">ខ២ - <i>ប្រភេទ និងវិសាលភាពនៃការធ្វើតេស្តប្រយោល</i></div>' + arBlank(2));
-  H.push('<div class="ar-h4">ខ៣ - <i>ត្រូតពិនិត្យលើការអនុវត្តន៍ច្បាប់</i></div>' + arBlank(2));
+  /* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D101 ) ៖ ចំណងជើង ខ១–ខ៣ គូសបន្ទាត់ ហើយ
+     តំបន់សរសេរមានបន្ទាត់ចុចៗពីក្រោម អក្សរធម្មតា ត្រង់ជួរគ្នា ។
+     ⚠ ជំនួយការប្រកាសត្រង់នេះ ( មុនគេប្រើ ) ហើយផ្នែក V ប្រើវាដដែល ។ */
+  var arWL = {};
+  try{ arWL = (trkState.arWL || {}); }catch(e){}
+  /* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D102 ) ៖ «ការលុបមិនមែនលុបទាំងអស់ទេ លុប១ជួរៗ»
+     ⇒ `arWL[k]` ក្លាយជា **ចំនួនជួរ** ៖ គ្មានតម្លៃ = ស្វ័យប្រវត្តិ · ជាលេខ =
+     ចំនួនពិតប្រាកដ ។ ទិន្នន័យចាស់ `true` ( លាក់ទាំងអស់ ) ⇒ អានជា ០ ។ */
+  var arWNum = function(k){
+    var m = arWL[k];
+    if(m === true) return 0;
+    if(typeof m === 'number' && m >= 0) return Math.min(40, Math.round(m));
+    return null;
+  };
+  var arWTog = function(k){
+    return '<span class="ar-wtog' + (arWNum(k) === 0 ? ' ar-wtog-off' : '') +
+      '" data-arwl="' + k +
+      '" title="ចុចម្តង = លុបបន្ទាត់ ១ ជួរ ។ អស់ហើយចុចម្តងទៀត = ដាក់វិញ">⋯</span>';
+  };
+  /* ⭐ [stated] «បង្កើតបន្ទាត់នៅពេលវាយឯកសារយក … មានអក្សរទើបចេញ»
+     ⇒ ចេញ ០ ជួរពេលទទេ ; `arWFit` រាប់តាមអក្សរពិតប្រាកដក្រោយគូរ ។ */
+  var arWBox = function(k, pre, n, cls){
+    var man = arWNum(k), cnt = (man === null) ? 0 : man, sp = '', i;
+    for(i = 0; i < cnt; i++) sp += '<span></span>';
+    return '<div class="ar-wbox' + (cls ? ' ' + cls : '') + '" data-arwbox="' + k +
+      '"' + (man === null ? '' : ' data-arwman="1"') + '>' +
+      '<div class="ar-wl" contenteditable="false">' + sp + '</div>' +
+      (pre || '') + '<div class="ar-write">\u200b</div></div>';
+  };
+  H.push('<div class="ar-h4">ខ១ - <i><u>ឯកសារ និងកំណត់ត្រាបានពិនិត្យ</u></i>' +
+         '<span class="ar-nrm">\u200b</span>' + arWTog('b1') + '</div>' +
+         arWBox('b1', '', 2, 'ar-wbox-in'));
+  H.push('<div class="ar-h4">ខ២ - <i><u>ប្រភេទ និងវិសាលភាពនៃការធ្វើតេស្តប្រយោល</u></i>' +
+         '<span class="ar-nrm">\u200b</span>' + arWTog('b2') + '</div>' +
+         arWBox('b2', '', 2, 'ar-wbox-in'));
+  H.push('<div class="ar-h4">ខ៣ - <i><u>ត្រូតពិនិត្យលើការអនុវត្តន៍ច្បាប់</u></i>' +
+         '<span class="ar-nrm">\u200b</span>' + arWTog('b3') + '</div>' +
+         arWBox('b3', '', 2, 'ar-wbox-in'));
 
   var findTbl = arFindingsTable(years);
   H.push('<div class="ar-h3">គ - <u>ការធ្វេសប្រហែសរកឃើញ</u>' +
@@ -57611,10 +58001,24 @@ function arBody(){
      យោងច្បាប់ · ប្រាក់ពន្ធ។ បើគ្មានការកំណត់ សរសេរ «គ្មាន»។ */
   if(findTbl) H.push(findTbl);
 
+  /* ⭐⭐⭐ [stated] ២០២៦-១១-៣០ ( D98 ) ៖ «បាត់ចំណុច ឃ សម្រង់គណនីមិនប្រក្រតី» ។
+     ⚠ ផ្នែក IV.២ មាន ក → ខ → គ រួចលោតទៅ V ភ្លាម ⇒ លេខរៀងដាច់ ។
+     ⚠ អនុចំណុច ២ តាមទម្រង់ដើម ៖ តុល្យការ និង គណនីលទ្ធផល ។
+     ⚠ តួលេខប្រចាំឆ្នាំក្រោម «គណនីលទ្ធផល» មិនទាន់បំពេញស្វ័យប្រវត្តិ ៖
+       ជួរ «បន្ទុកត្រូវបញ្ចូល» និង «លទ្ធផលបានប្រកាស» មិនត្រូវនឹងតួលេខណា
+       ក្នុងម៉ូដែលបច្ចុប្បន្ន ⇒ មិនទាយ ត្រូវសួរមុន ។ */
+  H.push('<div class="ar-h3">ឃ - <u>សម្រង់គណនីមិនប្រក្រតី</u></div>');
+  H.push('<div class="ar-h4">✳ តុល្យការ</div>' + arBlank(3));
+  /* ⭐ D99 ៖ បំពេញពីជំហានទី៥ និងទី៨ ; គ្មានទិន្នន័យ ⇒ ចន្លោះបំពេញដដែល ។ */
+  var abPL = arAbnormalPL(years);
+  H.push('<div class="ar-h4">✳ គណនីលទ្ធផល</div>' + (abPL || arBlank(3)));
+
   /* ---------- V ---------- */
   /* [stated] ចន្លោះទុកបំពេញ ៖ ការពិភាក្សាជាមួយសហគ្រាស */
   /* [stated] V ត្រូវជាប់នឹង គ — ដកការបំបែកទំព័រចេញ */
-  H.push('<div class="ar-h1">V - <u>ការពិភាក្សាជាមួយសហគ្រាស</u></div>');
+  H.push(arGapLines('s5') +
+    '<div class="ar-h1"><span class="ar-rn">V</span> - <u>ការពិភាក្សាជាមួយសហគ្រាស</u>' +
+    arGapTog('s5') + '</div>');
   /* ⭐⭐⭐ [stated] ២០២៦-០៩-២៩ ៖ «សម្រាប់យោបល់អ្នកជាប់ពន្ធ និងសវនករ ពេល
      ចុះបន្ទាត់សរសេរ វានៅជាប់អក្សរខ្មៅ និងអក្សរត្រេត» ។
      ⚠⚠ មូលហេតុ ៖ ចំណងជើងបញ្ចប់ដោយ `</i></div>` ហើយសន្លឹកជា contenteditable ។
@@ -57623,27 +58027,35 @@ function arBody(){
      ⇒ ដាក់ ៖ (១) តួអក្សរធម្មតាទទេនៅចុងចំណងជើង ⇒ Enter ចម្លងរចនាបថ
        **ធម្មតា** ជំនួស ; (២) បន្ទាត់សរសេរដាច់ដោយឡែក `ar-write` ដែលជា
        អក្សរធម្មតារួចជាស្រេច ⇒ ចុចចូលហើយវាយបានភ្លាម ។ */
-  H.push('<div class="ar-h3">- <i>យោបល់របស់តំណាងអ្នកជាប់ពន្ធ</i>' +
-         '<span class="ar-nrm">\u200b</span></div>');
-  H.push('<div class="ar-write">\u200b</div>');
-  H.push('<div class="ar-h3">- <i>យោបល់របស់សវនករពន្ធដារ</i>' +
-         '<span class="ar-nrm">\u200b</span></div>');
-  H.push('<div class="ar-write">\u200b</div>');
+  /* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D100 ) ៖ ចំណងជើង ៣ ⇒ Khmer OS Muol Light
+     និងគូសបន្ទាត់ពីក្រោម ; តំបន់សរសេរ ⇒ បន្ទាត់ចុចៗ ៣ ជួរ ដែលអាចលុបបាន ។ */
+  /* ⚠ D101 ៖ ជំនួយការប្រកាសរួចនៅ ខ១ ខាងលើ — កុំប្រកាសស្ទួន ។ */
+  H.push('<div class="ar-h3 ar-h3m">- <i><u>យោបល់របស់តំណាងអ្នកជាប់ពន្ធ</u></i>' +
+         '<span class="ar-nrm">\u200b</span>' + arWTog('rep') + '</div>');
+  /* ⭐ D119 ៖ `ar-wbox-none` = ករណីមិនបានសរសេរ បង្ហាញ «គ្មាន» ។ */
+  H.push(arWBox('rep', '', 3, 'ar-wbox-v ar-wbox-none'));
+  H.push('<div class="ar-h3 ar-h3m">- <i><u>យោបល់របស់សវនករពន្ធដារ</u></i>' +
+         '<span class="ar-nrm">\u200b</span>' + arWTog('aud') + '</div>');
+  H.push(arWBox('aud', '', 3, 'ar-wbox-v ar-wbox-none'));
   /* ⭐ [stated] ២០២៦-០៩-២៩ ៖ ឃ្លាថេរក្រោម «បញ្ហាដែលត្រូវតាមដានបន្ត» ។
      ⚠ អត្ថបទតាមពាក្យរបស់អ្នកប្រើបេះបិទ ; សន្លឹកនេះជា contenteditable ⇒
        កែលើអេក្រង់បានគ្រប់ពេល ។ */
-  H.push('<div class="ar-h3">- <i>បញ្ហាដែលត្រូវតាមដានបន្ត</i>' +
-         '<span class="ar-nrm">\u200b</span></div>');
-  H.push('<div class="ar-para">សវនករធ្វើការកំណត់ពន្ធឡើងវិញ ' +
+  H.push('<div class="ar-h3 ar-h3m">- <i><u>បញ្ហាដែលត្រូវតាមដានបន្ត</u></i>' +
+         '<span class="ar-nrm">\u200b</span>' + arWTog('watch') + '</div>');
+  /* ⚠ កថាខណ្ឌថេររស់ **ក្នុងប្រអប់តែមួយ** ជាមួយបន្ទាត់ចុចៗ ⇒ អក្សររបស់វា
+     អង្គុយលើបន្ទាត់ដូចរូបទី១ ។ */
+  H.push(arWBox('watch',
+    '<div class="ar-para">សវនករធ្វើការកំណត់ពន្ធឡើងវិញ ' +
     'ដោយផ្អែកលើឯកសារភស្តុតាងដែលសវនករប្រមូលបានតែប៉ុណ្ណោះ ' +
     'ក្នុងករណីមានទិន្នន័យពីប្រភពផ្សេងៗបញ្ជាក់ថាសហគ្រាសមានការធ្វេសប្រហែស' +
     'បន្ថែមលើសពីអ្វីដែលសវនកររកឃើញ ' +
-    'នោះរដ្ឋបាលសារពើពន្ធនឹងធ្វើការកែប្រែការកំណត់ពន្ធសារជាថ្មីឡើងវិញ។</div>');
-  H.push('<div class="ar-write">\u200b</div>');
+    'នោះរដ្ឋបាលសារពើពន្ធនឹងធ្វើការកែប្រែការកំណត់ពន្ធសារជាថ្មីឡើងវិញ។</div>',
+    3, 'ar-wbox-v'));
 
   /* ---------- VI ---------- */
-  H.push('<div class="ar-h1">VI - <u>លទ្ធផលនៃការធ្វើសវនកម្ម</u> &nbsp;(ការិយបរិច្ឆេទ ៖ ' +
-    escML(c.period || '') + ')</div>');
+  H.push(arGapLines('s6') +
+    '<div class="ar-h1"><span class="ar-rn">VI</span> - <u>លទ្ធផលនៃការធ្វើសវនកម្ម</u> &nbsp;(ការិយបរិច្ឆេទ ៖ ' +
+    escML(c.period || '') + ')' + arGapTog('s6') + '</div>');
   /* [stated] ៤ ជម្រើស លើជួរតែមួយ ; ធីកតាមប្រភេទកំណត់ពន្ធដែលបានជ្រើស
      និងតាមថាមានការកំណត់ពន្ធពិតឬអត់។ */
   var am = { re:true, uni:false };
@@ -57654,7 +58066,15 @@ function arBody(){
     '<span>' + arCk(hasTax && am.uni && !am.re) + ' កំណត់ពន្ធជាឯកតោភាគី</span>' +
     '<span>' + arCk(hasTax && am.re && am.uni) + ' កំណត់ពន្ធឡើងវិញផង និងកំណត់ពន្ធជាឯកតោភាគីផង</span>' +
     '<span>' + arCk(!hasTax) + ' មិនមានការកំណត់ពន្ធ</span></div>');
-  H.push(arResultTable());
+  /* ⭐⭐⭐ [stated] ២០២៦-១១-៣០ ( D96 ) ៖ «ករណីមិនមានការកំណត់ពន្ធឡើងវិញ
+     មិនចាំបាច់បង្ហាញតារាងពី ល.រ ដល់សូន្យឡើយ» ។
+     ⚠ មុននេះ ៖ ធីក «មិនមានការកំណត់ពន្ធ» តែនៅបង្ហាញតារាង ល.រ … សរុបរួម
+       0៛ ⇒ ឯកសារផ្ទុយនឹងប្រអប់ធីករបស់ខ្លួន ។
+     ⚠ ច្បាប់ដដែលដែលរបាយការណ៍សង្ខេប ( ផ្នែក III ) ប្រើតាំងពី ២០២៦-១១-១២
+       ⇒ ឥឡូវឯកសារទាំងពីរនិយាយដូចគ្នា ។
+     ⚠ ប្រភពតែមួយ ៖ `hasTax = arGrand() > 0` — ដូចប្រអប់ធីកខាងលើ និង
+       ជើងទំព័រ ⇒ មិនអាចបែកគ្នាបានឡើយ ។ */
+  if(hasTax) H.push(arResultTable());
   /* ថ្ងៃចេញឯកសារ ៖ យកកាលបរិច្ឆេទបញ្ចប់សវនកម្ម បើមាន បើអត់ យកថ្ងៃនេះ */
   var sd = (function(){
     var t = String(ci.auditEndDate || '').trim();
@@ -57750,11 +58170,358 @@ function renderAudit(){
       try{ trkSave(); }catch(e){}
     });
   });
+  /* ⭐ [stated] ២០២៦-១២-០១ ( D100 ) ៖ «អាចលុបបន្ទាត់នោះវិញបានផងដែរ» ។
+     ⚠ ភ្ជាប់ត្រង់នេះដូច `ar-dck` ៖ `renderAudit()` ជំនួស innerHTML ទាំងមូល
+       ⇒ អ្នកស្តាប់ដែលភ្ជាប់កន្លែងផ្សេងត្រូវបោះចោលស្ងាត់ៗ ។
+     ⚠ មិនគូរឯកសារឡើងវិញ ⇒ ទីតាំងរំកិល និងអ្វីដែលវាយរួចមិនបាត់ ។ */
+  /* ⭐ [stated] ២០២៦-១២-០១ ៖ «បើករណីមានសរសេរ ជួយធ្វើឱ្យដូចរូបទី១» ⇒ អក្សរ
+     ត្រូវអង្គុយលើបន្ទាត់ ទោះសរសេរវែងជាង ៣ បន្ទាត់ ។
+     ⇒ បន្ថែមជួរឱ្យគ្រប់កម្ពស់ប្រអប់ ( យ៉ាងតិច ៣ · ដែនកំណត់ ៤០ ) ។
+     ⚠ `.ar-wl` ជា contenteditable="false" ⇒ មិនរំកិលទស្សន៍ទ្រនិច ។ */
+  /* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D102 ) ៖
+       · «បន្ទាត់ ... ដាក់ពីក្រោម ជួរ ឯកសារ» / «(ល់)» ⇒ តម្រឹមផ្តេកត្រង់ក្រោម
+         អក្សរដំបូងនៃចំណងជើង ;
+       · «មានអក្សរទើបចេញ» ⇒ ចំនួនជួរ = ចំនួនបន្ទាត់អក្សរពិតប្រាកដ ។
+     ⚠⚠ ហេតុអ្វីវាស់ពេលរត់ ៖ បុព្វបទចំណងជើង ( «ខ១ - » · «- » ) ទទឹងជា px
+       តាមពុម្ពអក្សរ តែការចូលបន្ទាត់ជា % នៃទំព័រ ⇒ ពីរនេះមិនដើរជាមួយគ្នា
+       ពេលទំព័រប្តូរទទឹង ។ ការវាស់ពិតដោះស្រាយវាគ្រប់ទទឹង ។ */
+  /* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D114 ) ៖ រក្សាការតម្រឹមជួរឈររបស់ ៤ ជួរ
+     ស្ថានភាពទូទៅ ក្រោយពេលបំបែកវាជា ៤ ប្លុកដាច់ដោយឡែក ។
+     ⚠ ក្រឡាចត្រង្គរួមធ្លាប់ឱ្យជួរឈរទី ១ និងទី ៣ ទទឹង `max-content` រួម
+       សម្រាប់ទាំង ៤ ជួរ ។ ពេលបំបែកហើយ ជួរនីមួយៗគណនាដោយខ្លួនឯង ⇒ ត្រូវ
+       វាស់ទទឹងធំបំផុត រួចសរសេរវាជា px លើគ្រប់ជួរ ។
+     ⚠⚠ ត្រូវខ្ទាស់ **ទាំង ៤** ជួរឈរ មិនមែនត្រឹម ១ និង ៣ ទេ ៖ `1fr` គឺ
+       `minmax(auto,1fr)` ⇒ ដែនកំណត់អប្បបរមារបស់វាគឺអក្សររបស់ **ជួរនោះ**
+       ⇒ ជួរទី ២ ( «បានចេញ ២២-០៩-២០២៦» វែងជាង ) ពង្រីកជួរឈរទី ៤ របស់ខ្លួន
+       រួចបង្រួមជួរឈរទី ២ វិញ ( វាស់បាន ៖ ៩០ ធៀប ១០៣ — ឃ្លាត ១៣px ) ។
+       ក្រឡាចត្រង្គរួមពីមុនយកអប្បបរមា **ធំបំផុតក្នុងចំណោមគ្រប់ជួរ** ⇒
+       ត្រូវធ្វើដូចគ្នា ៖ `minmax(<ធំបំផុត>px,1fr)` ⇒ លទ្ធផលដូចគ្នាបេះបិទ ។
+     ⚠ វាស់ដោយដាក់គ្រប់ជួរឈរជា `max-content` ជាបណ្តោះអាសន្នសិន ៖ បើមិន
+       ដូច្នោះ ទទឹងដែលអានបានគឺទទឹង **ជួរឈរ** មិនមែនទទឹងអក្សរទេ ។
+     ⚠ តម្លៃលំនាំដើមក្នុង CSS នៅ `max-content` ⇒ បើផ្លូវណាមួយមិនរត់
+       JS ជួរនៅអានបាន គ្រាន់តែទទឹងតាមជួរនីមួយៗ ។ */
+  var arSpFit = function(){
+    var rows = box.querySelectorAll('.ar-sp-row');
+    if(!rows.length) return;
+    var i, k, sp, m = [0, 0, 0, 0];
+    for(i = 0; i < rows.length; i++){
+      rows[i].style.gridTemplateColumns = 'max-content max-content max-content max-content';
+    }
+    for(i = 0; i < rows.length; i++){
+      sp = rows[i].children;
+      for(k = 0; k < 4 && k < sp.length; k++){
+        m[k] = Math.max(m[k], Math.ceil(sp[k].getBoundingClientRect().width));
+      }
+    }
+    if(!(m[0] > 0 && m[2] > 0)){
+      for(i = 0; i < rows.length; i++) rows[i].style.gridTemplateColumns = '';
+      return;
+    }
+    var tpl = m[0] + 'px minmax(' + m[1] + 'px,1fr) ' +
+              m[2] + 'px minmax(' + m[3] + 'px,1fr)';
+    for(i = 0; i < rows.length; i++) rows[i].style.gridTemplateColumns = tpl;
+  };
+  var arWFit = function(){
+    try{ arSpFit(); }catch(e){}
+    /* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D106 ) ៖ «ជួយដាក់ - យោបល់របស់តំណាង
+       អ្នកជាប់ពន្ធ ពីក្រោមជួរអក្សរ ការ ដូចរូបទី៣» ។
+       ⚠ វាស់បាន ៖ «ការ» នៅ ២៧px តែចំណងជើងរងនៅ ៨% = ៨៧px ⇒ ជ្រៅពេក ។
+       ⚠ ត្រូវរត់ **មុន** ការវាស់ប្រអប់សរសេរខាងក្រោម ៖ ប្រអប់តម្រឹមតាម
+         អក្សរចំណងជើង ដូច្នេះចំណងជើងត្រូវឈរនឹងកន្លែងជាមុនសិន ។
+       ⚠ ចំណងជើង ក · ខ · គ · ឃ នៃផ្នែក IV មិនមែន `ar-h3m` ⇒ មិនប៉ះ ។ */
+    box.querySelectorAll('.ar-h3m').forEach(function(h3){
+      try{
+        var p = h3.previousElementSibling, h1 = null;
+        while(p){
+          if(p.classList && p.classList.contains('ar-h1')){ h1 = p; break; }
+          p = p.previousElementSibling;
+        }
+        if(!h1) return;
+        var u = h1.querySelector('u');
+        if(!u) return;
+        var off = Math.round(u.getBoundingClientRect().left - h3.getBoundingClientRect().left);
+        if(off > 0 && off < 300) h3.style.paddingLeft = off + 'px';
+      }catch(e){}
+    });
+    /* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D107 ) ៖ «កន្លែងវាយអក្សរ … នៅពីក្រោម
+       អក្សរ ល់ … និង … នៅពីក្រោម ដែល ៣ផ្នែកនេះនៅត្រង់ជួរបន្ទាត់គ្នា» ។
+       ⚠ «ល់» = ក្រុមអក្សរទី ៣ នៃ «យោបល់» ( យោ · ប · ល់ ) ។
+       ⚠ «ដែល» ក្នុងចំណងជើងទី ៣ មិនឈរកន្លែងដូចគ្នាបេះបិទទេ ⇒ តាមការស្នើ
+         ចុងក្រោយ យក **តម្លៃតែមួយ** គណនាពីចំណងជើងទី ១ រួចប្រើទាំង ៣ ។ */
+    var vOff = null;
+    try{
+      var h3a = box.querySelector('.ar-h3m');
+      var ua = h3a ? h3a.querySelector('u') : null;
+      var tn = ua ? ua.firstChild : null;
+      if(tn && tn.nodeType === 3 && tn.length > 3){
+        var rg = document.createRange();
+        rg.setStart(tn, 0); rg.setEnd(tn, 3);
+        vOff = Math.round(rg.getBoundingClientRect().right - h3a.getBoundingClientRect().left);
+        if(!(vOff > 0 && vOff < 500)) vOff = null;
+      }
+    }catch(e){ vOff = null; }
+
+    box.querySelectorAll('.ar-wbox').forEach(function(bx){
+      var wl = bx.querySelector('.ar-wl');
+      var w  = bx.querySelector('.ar-write');
+      if(!wl || !w) return;
+      var pr = bx.querySelector('.ar-para');
+
+      /* ១ · តម្រឹមផ្តេក ៖ ផ្នែក V យកតម្លៃរួម ( ក្រោម «ល់» ) ; ខ១–ខ៣ យក
+         អក្សរដំបូងនៃចំណងជើងដដែល ។ */
+      try{
+        var head = bx.previousElementSibling;
+        var it = (head && head.querySelector) ? (head.querySelector('u') || head.querySelector('i')) : null;
+        var off = null;
+        if(bx.classList.contains('ar-wbox-v') && vOff !== null) off = vOff;
+        else if(it) off = Math.round(it.getBoundingClientRect().left - bx.getBoundingClientRect().left);
+        if(off !== null && off > 0 && off < 500){
+          wl.style.left = off + 'px';
+          w.style.paddingLeft = off + 'px';
+          if(pr) pr.style.paddingLeft = off + 'px';
+        }
+      }catch(e){}
+
+      /* ២ · ចំនួនជួរ = ចំនួនបន្ទាត់អក្សរ ( ០ ពេលទទេ ) */
+      if(bx.getAttribute('data-arwman') === '1') return;
+      var lh = parseFloat(getComputedStyle(w).lineHeight);
+      if(!(lh > 1)) return;
+      var need = 0;
+      if(pr) need += Math.round(pr.getBoundingClientRect().height / lh);
+      var txt = (w.textContent || '').replace(/[\u200B\s]/g, '');
+      if(txt) need += Math.round(w.getBoundingClientRect().height / lh);
+      if(!(need > 0)) need = 0;
+      /* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D119 ) ៖ «ករណីមិនបានសរសេរ ដាក់គ្មាន» ។
+         ⚠ «គ្មាន» គឺជាមាតិកាលំអ ( `::before` ) មិនមែនអក្សរពិត ⇒ `txt`
+           នៅទទេដដែល ⇒ សញ្ញានេះមិនប្រែប្រួលដោយខ្លួនឯងទេ ។
+         ⚠ ប្រអប់នេះលែងទទេ ⇒ ត្រូវការ ១ ជួរបន្ទាត់ចុចៗ ហើយមិនរួមចូល ។ */
+      var arNone = bx.classList.contains('ar-wbox-none') && !txt;
+      bx.setAttribute('data-arnone', arNone ? '1' : '0');
+      if(arNone && need === 0) need = 1;
+      if(need > 40) need = 40;
+      while(wl.children.length < need) wl.appendChild(document.createElement('span'));
+      while(wl.children.length > need) wl.removeChild(wl.lastElementChild);
+      /* ⭐ [stated] ២០២៦-១២-០១ ( D104 ) ៖ «ករណីមិនមានអក្សរពីក្រោមកុំដាក់
+         space ចោល ដាក់វាជិតគ្នា» ⇒ គ្មានអក្សរ ⇒ រួមប្រអប់មកត្រឹមកម្ពស់
+         អប្បបរមាដែលនៅចុចចូលបាន ហើយដក margin ចេញ ។ */
+      /* ⭐ [stated] ២០២៦-១២-០១ ( D106 ) ៖ «ករណីមិនមានបញ្ជូលអក្សរ ជួយខិត
+         កុំឱ្យសល់ទំហំដកឃ្លាធំពេក» ។
+         ⚠ `min-height` តែឯងមិនជួយ ៖ អក្សរទទេ ( ZWSP ) បង្កើតប្រអប់បន្ទាត់
+           ពេញ ២៤.៦px ⇒ ត្រូវបន្ថយ `line-height` ផង ។
+         ⚠ ដក margin-bottom របស់ចំណងជើងចេញដែរ ⇒ ៥៧px ⇒ ប្រហែល ៤៣px ។
+         ⚠ ស្តារវិញភ្លាមពេលមានអក្សរ ៖ `line-height` ត្រូវតែ ១.៩៥ ដើម្បីឱ្យ
+           អក្សរអង្គុយលើបន្ទាត់ចុចៗ ។ */
+      /* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D132 ) ៖ «ចន្លោះក្រោមអក្សរ … ដល់
+         VI - លទ្ធផលនៃការធ្វើសវនកម្ម គួរកុំឱ្យមាន» ។
+         ⚠ មូលហេតុ ៖ ប្រអប់ «បញ្ហាដែលត្រូវតាមដានបន្ត» មានកថាខណ្ឌថេរ
+           ( `.ar-para` ) **បូក** តំបន់សរសេរទទេ ។ `need` = ៣ ( ជួរកថាខណ្ឌ )
+           ⇒ មិនមែន ០ ⇒ កូដចាស់ស្តារកម្ពស់តំបន់សរសេរវិញ ⇒ អក្សរទទេ
+           ( ZWSP ) កាន់កម្ពស់ពេញមួយជួរ ⇒ នោះជាចន្លោះមុន VI ។
+         ⇒ បំបែកការសម្រេចជាពីរ ៖ **តំបន់សរសេរ** រួមចូលរាល់ពេលគ្មានអក្សរ
+           ពិត ( ទោះកថាខណ្ឌមានអក្សរ ) ; ឯ **margin របស់ប្រអប់ និងចំណងជើង**
+           រួមចូលតែពេលគ្មានអ្វីសោះ ( `need === 0` ) ដូច D104/D106 ដដែល ។
+         ⚠ លើកលែងប្រអប់ដែលបង្ហាញ «គ្មាន» ( D119 ) ៖ វាត្រូវការមួយជួរពេញ
+           បើមិនដូច្នោះពាក្យ «គ្មាន» នឹងច្របាច់ ។ */
+      var hd = bx.previousElementSibling;
+      var tight = (!txt && !arNone);
+      w.style.minHeight  = tight ? '0' : '';
+      w.style.lineHeight = tight ? '1' : '';
+      if(need === 0){
+        bx.style.margin = '0';
+        if(hd && hd.style) hd.style.marginBottom = '0';
+      }else{
+        bx.style.margin = '';
+        if(hd && hd.style) hd.style.marginBottom = '';
+      }
+    });
+  };
+  /* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D131 ) ៖ «ចន្លោះកន្លែងនេះគួរលុបឱ្យហើយ
+     មិនចាំបាច់ខ្ញុំចូលទៅចុចលុបទេ» ។
+     ⚠ ការចុច Enter នៅចុងកថាខណ្ឌទុកប្លុកទទេមួយ ⇒ `arWFit` រាប់វាជាបន្ទាត់
+       ពិត ⇒ បន្ទាត់ចុចៗបន្ថែមមួយជួរ និងប្រអប់ខ្ពស់ហួស ។
+     ⚠ មិនប៉ះប្រអប់ដែលទស្សន៍ទ្រនិចកំពុងស្ថិតនៅ ៖ អ្នកប្រើទើបចុច Enter
+       ហើយរៀបនឹងវាយ — លុបវាពេលនោះគឺប្រឆាំងនឹងអ្នកប្រើ ។ វាលុបនៅពេល
+       ចេញទៅកន្លែងផ្សេងវិញ ។
+     ⚠ ទុកយ៉ាងតិចថ្នាំងមួយ ៖ បើប្រអប់ទទេស្រឡះ តួអក្សរបន្លំ ( ZWSP ) បាត់
+       ⇒ ចុចចូលវាយមិនបាន និង «គ្មាន» ( D119 ) ឈប់ដើរ ។ */
+  var arTrimTail = function(){
+    var selNode = null;
+    try{
+      var sx = window.getSelection();
+      if(sx && sx.rangeCount) selNode = sx.getRangeAt(0).startContainer;
+    }catch(e){}
+    var bare = function(t){ return String(t == null ? '' : t).replace(/[\u200B\s]/g, ''); };
+    box.querySelectorAll('.ar-write').forEach(function(w){
+      if(selNode && w.contains(selNode)) return;
+      var guard = 0;
+      while(w.childNodes.length > 1 && guard++ < 60){
+        var n = w.lastChild;
+        if(n.nodeType === 1){
+          var tag = n.tagName;
+          if(tag === 'BR' || (!bare(n.textContent) &&
+             (tag === 'DIV' || tag === 'P' || tag === 'SPAN'))){
+            w.removeChild(n); continue;
+          }
+        }else if(n.nodeType === 3 && !bare(n.nodeValue)){
+          w.removeChild(n); continue;
+        }
+        break;
+      }
+    });
+  };
+  try{ arWFit(); }catch(e){}
+  var arWLT = 0, arPgT = 0;
+  if(cell) cell.addEventListener('input', function(ev){
+    /* ⭐ D119 ៖ លុប «គ្មាន» ភ្លាម មុនការពន្យាពេល ១៥០ms បើមិនដូច្នោះវា
+       ជាន់លើអក្សរដែលកំពុងវាយអស់មួយភ្លែត ។ */
+    try{
+      var tg = ev && ev.target;
+      var nb = (tg && tg.closest) ? tg.closest('.ar-wbox-none') : null;
+      if(nb) nb.setAttribute('data-arnone', '0');
+    }catch(e){}
+    clearTimeout(arWLT);
+    arWLT = setTimeout(function(){ try{ arWFit(); }catch(e){} }, 150);
+    /* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D130 ) ៖ «ចុះបន្ទាត់ផ្នែកផ្សេងវាបានចុះ
+       បន្ទាត់ តែ — ចាប់ផ្តើមទំព័រ ៤ — នៅតែរក្សានៅកន្លែងដើម» ។
+       ⚠ មូលហេតុ ៖ ការចុច Enter ក្នុងឯកសារដោយផ្ទាល់ហៅតែ `arWFit()`
+         ( រាប់បន្ទាត់ចុចៗ ) — គ្មានការគណនាទំព័រឡើងវិញទេ ⇒ សញ្ញានៅចាស់ ។
+         ឯប៊ូតុង «↵» ហៅ `narrRenderTools` ⇒ វាដើរត្រូវតាំងពីដំបូង ។
+       ⚠ ៧០០ms ៖ ការគណនាទំព័រសង់ម៉ាស៊ីនវាស់ រួចវាស់គ្រប់ប្លុក — ថ្លៃជាង
+         `arWFit` ⇒ កុំរត់រាល់ការគោះគ្រាប់ចុច រង់ចាំឱ្យឈប់វាយសិន ។
+       ⚠⚠ `narrMarkPages` បញ្ចូល/ដកធាតុក្នុងតួឯកសារដែលកំពុងកែ ⇒ ត្រូវ
+         រក្សាទីតាំងទស្សន៍ទ្រនិចទុក រួចដាក់មកវិញ បើមិនដូច្នោះទស្សន៍ទ្រនិច
+         លោតពេលអ្នកប្រើឈប់វាយមួយភ្លែត ។ */
+    clearTimeout(arPgT);
+    /* ⚠ ២៥០ms ៖ វាស់បាន ការគណនាទំព័រពេញលេញ = ៩–១២ms ⇒ ៧០០ms ជាការ
+       ប្រុងប្រយ័ត្នលើសហេតុ ។ ( D131 ) */
+    arPgT = setTimeout(function(){
+      var sel = null, rng = null;
+      try{
+        sel = window.getSelection();
+        if(sel && sel.rangeCount) rng = sel.getRangeAt(0).cloneRange();
+      }catch(e){}
+      try{ arTrimTail(); }catch(e){}
+      try{ arWFit(); }catch(e){}
+      try{ narrRenderTools(cell, box.querySelector('.nr-tools'), ''); }catch(e){}
+      try{ if(rng && sel){ sel.removeAllRanges(); sel.addRange(rng); } }catch(e){}
+    }, 250);
+  });
+  /* ⭐ [stated] ២០២៦-១២-០១ ( D102 ) ៖ ចុចម្តង = លុប ១ ជួរ ។ អស់ហើយចុច
+     ម្តងទៀត = ត្រឡប់ទៅរាប់តាមអក្សរវិញ ។ */
+  box.querySelectorAll('.ar-wtog').forEach(function(el){
+    el.addEventListener('click', function(ev){
+      ev.preventDefault();
+      var k = el.getAttribute('data-arwl') || '';
+      if(!k) return;
+      var bx = box.querySelector('.ar-wbox[data-arwbox="' + k + '"]');
+      var wl = bx && bx.querySelector('.ar-wl');
+      if(!wl) return;
+      if(!trkState.arWL) trkState.arWL = {};
+      if(wl.children.length > 0){
+        wl.removeChild(wl.lastElementChild);
+        trkState.arWL[k] = wl.children.length;
+        bx.setAttribute('data-arwman', '1');
+      }else{
+        delete trkState.arWL[k];
+        bx.removeAttribute('data-arwman');
+        try{ arWFit(); }catch(e){}
+      }
+      el.classList.toggle('ar-wtog-off', wl.children.length === 0);
+      try{ trkSave(); }catch(e){}
+    });
+  });
+  /* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D118 ) ៖ ចុចម្តង = ចុះបន្ទាត់ទទេ ១ ជួរ
+     ខាងលើចំណងជើងផ្នែក ។ គ្រប់ ១២ ហើយចុចម្តងទៀត = ត្រឡប់ទៅ ០ ។
+     ⚠ កែ DOM នៅនឹងកន្លែង ( មិនគូរឯកសារឡើងវិញ ) ⇒ ទីតាំងរំកិលមិនលោត
+       ហើយការព្រីនយក DOM ដដែល ⇒ អ្វីដែលឃើញគឺអ្វីដែលព្រីន ។
+     ⚠ ហៅ `narrRenderTools` ឡើងវិញ ⇒ សញ្ញាចាប់ផ្តើមទំព័រ និងភាគរយបំពេញ
+       ធ្វើបច្ចុប្បន្នភាពភ្លាម ⇒ ឃើញផលនៃការចុចតែម្តង ។ */
+  /* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D133 ) ៖ ជម្រើសតែមួយក្នុងមួយក្រុម ។
+     ⚠ ប្តូរតួអក្សរនៅនឹងកន្លែង មិនគូរឯកសារឡើងវិញ ⇒ ទីតាំងរំកិលមិនលោត
+       ហើយការព្រីនយក DOM ដដែល ⇒ អ្វីដែលឃើញគឺអ្វីដែលព្រីន ។ */
+  box.querySelectorAll('.ar-rck').forEach(function(el){
+    el.addEventListener('click', function(ev){
+      ev.preventDefault();
+      var g = el.getAttribute('data-arrg') || '';
+      var v = el.getAttribute('data-arrv') || '';
+      if(!g) return;
+      try{ if(!trkState.arPick) trkState.arPick = {}; trkState.arPick[g] = v; }catch(e){}
+      box.querySelectorAll('.ar-rck[data-arrg="' + g + '"]').forEach(function(o){
+        o.textContent = (o.getAttribute('data-arrv') === v) ? '☑' : '☐';
+      });
+      try{ trkSave(); }catch(e){}
+    });
+  });
+  /* ⭐ [stated] «ភាគរយ ក៏អាចកែបានផងដែរ» ⇒ រក្សាទុកពេលវាយ ។
+     ⚠ តម្រងទទួលតែលេខ និងសញ្ញាក្បៀស/ចុច ⇒ អក្សរផ្សេងមិនលាយចូល ។
+     ⚠ មិនគូរឡើងវិញ ⇒ ទស្សន៍ទ្រនិចមិនលោតពេលកំពុងវាយ ។ */
+  box.querySelectorAll('.ar-pct').forEach(function(el){
+    el.addEventListener('input', function(){
+      try{
+        trkState.arRatePct = String(el.textContent || '').replace(/[^0-9.,]/g, '');
+        trkSave();
+      }catch(e){}
+    });
+  });
+  box.querySelectorAll('.ar-gtog').forEach(function(el){
+    el.addEventListener('click', function(ev){
+      ev.preventDefault();
+      var k = el.getAttribute('data-argap') || '';
+      if(!k) return;
+      var hd = el.closest ? el.closest('.ar-h1') : null;
+      if(!hd || !hd.parentNode) return;
+      var cur = box.querySelectorAll('.ar-gapln[data-argap="' + k + '"]');
+      var n = cur.length;
+      if(n >= 12){
+        Array.prototype.forEach.call(cur, function(g){
+          if(g.parentNode) g.parentNode.removeChild(g);
+        });
+        n = 0;
+      }else{
+        var g = document.createElement('div');
+        /* ⚠ លំដាប់ត្រូវដូចអ្នកបង្កើតអក្សរដំបូង ( D126 ) ៖ outerHTML ត្រូវ
+           ដូចគ្នាបេះបិទ បើមិនដូច្នោះសញ្ញាចាប់ផ្តើមទំព័ររកវាមិនឃើញ ។ */
+        g.className = 'ar-gapln';
+        g.setAttribute('data-argap', k);
+        g.setAttribute('data-argi', String(n + 1));
+        g.setAttribute('contenteditable', 'false');
+        hd.parentNode.insertBefore(g, hd);
+        n = n + 1;
+      }
+      if(!trkState.arGap) trkState.arGap = {};
+      if(n > 0) trkState.arGap[k] = n; else delete trkState.arGap[k];
+      el.classList.toggle('ar-wtog-off', n === 0);
+      try{ trkSave(); }catch(e){}
+      try{ narrRenderTools(cell, box.querySelector('.nr-tools'), ''); }catch(e){}
+    });
+  });
   try{ narrRenderTools(cell, box.querySelector('.nr-tools'), ''); }catch(e){}
 }
 
 var AR_CSS = `
   .ar-doc{font-family:'Khmer OS Siemreap','Noto Sans Khmer',sans-serif; font-size:12px; color:#000;}
+  /* ⭐⭐⭐ [stated] 2026-12-01 (D113): the body text was 12.8px in the preview
+     but 12px on paper, so every printed line was 1.56px shorter and the lines
+     read as cramped. CAUSE: the app's own global rule (line 1088)
+         table{ width:100%; font-size:12.8px; min-width:760px; }
+     reaches the preview, because the preview wraps the whole document body in
+     a .nr-shell table, while printInPage clears min-width but NOT font-size,
+     and on paper the body is a plain div, which keeps the authored 12px. So
+     the size on screen was decided by a leaked rule, not by this stylesheet.
+     FIX: author it once, here, for all three places that must agree - the
+     measuring host (#nr-measure-host carries .ar-doc and .nr-body), the
+     printed page (.nr-body) and the preview (.nr-shell cells) - at the size
+     that was approved on screen, so paper now matches it.
+     Ninth occurrence of: the preview, the measuring host and the printed page
+     must be the same document.
+     The :not(.sm-doc) guard is required - the summary report's pages carry
+     BOTH classes and read 13.5px; without it this rule would shrink a
+     document nobody asked to change.
+     Sizes declared explicitly elsewhere (ar-h1 12.5, ar-h3m 11.5, ar-info 13,
+     ar-aud 12.5, ar-src 13) are untouched, so the front sheet stays as tuned.
+     NOTE: no backtick anywhere in this block - AR_CSS is a template literal. */
+  .ar-doc:not(.sm-doc) .nr-body,
+  .ar-doc:not(.sm-doc) .nr-shell > tbody > tr > td{font-size:12.8px;}
   /* [stated] ឯកសារដើមប្រើពណ៌ខៀវក្រម៉ៅសម្រាប់ក្បាល ចំណងជើង និងផ្នែក ;
      តួអត្ថបទជាខ្មៅ ; ស៊ុមតារាងក៏ខៀវដែរ។ */
   .ar-head{display:flex; justify-content:space-between; text-align:center;
@@ -57764,8 +58531,17 @@ var AR_CSS = `
   .ar-code{font-family:'Times New Roman',serif; letter-spacing:1px;}
   .ar-title{text-align:center; font-family:'Khmer OS Muol Light','Noto Serif Khmer',serif;
     font-size:15px; margin:10px 0 12px; color:#1a237e;}
+  /* [stated] 2026-12-01 (D128): the section numerals move a little to the
+     right and read larger, while the Khmer words keep their size. The numeral
+     used to share the heading font-size, so it had to be given a span of its
+     own before it could grow on its own.
+     arWFit measures the position of the heading underline at run time to
+     line up the sub-headings and the writing areas of part V, so it follows
+     this indent by itself - no second number to keep in step.
+     NOTE: no backtick anywhere in this block - AR_CSS is a template literal. */
   .ar-h1{font-family:'Khmer OS Muol Light','Noto Serif Khmer',serif; font-size:12.5px;
-    margin:12px 0 6px; color:#1a237e;}
+    margin:12px 0 6px; padding-left:1.2%; color:#1a237e;}
+  .ar-h1 > .ar-rn{font-size:15px;}
   .ar-h2{font-family:'Khmer OS Muol Light','Noto Serif Khmer',serif; font-size:12px;
     margin:10px 0 5px; padding-left:5%; color:#1a237e;}
   .ar-h3{font-weight:700; margin:6px 0 2px; padding-left:8%;}
@@ -57788,6 +58564,88 @@ var AR_CSS = `
   .ar-nrm{font-weight:400; font-style:normal;}
   .ar-write{padding-left:8%; font-weight:400; font-style:normal;
     line-height:1.85; min-height:1.85em;}
+  /* [stated] 2026-12-01 (D100): section V. The three sub-headings take the
+     Muol Light face and an underline, and each gets a writing area of three
+     dotted rules drawn BEHIND the text at the same 1.95em pitch, so typed
+     text sits on the rules the way the paper form does. The small dots
+     control beside the heading removes the rules and puts them back.
+     NOTE: no backtick anywhere in this block - AR_CSS is a template literal. */
+  .ar-h3m{font-family:'Khmer OS Muol Light','Noto Serif Khmer',serif;
+    font-size:11.5px; line-height:1.9;}
+  /* [stated] 2026-12-01 (D103): the extract line in part III reads in
+     Siemreap, the two starred lines under it in Muol Light. */
+  .ar-srq{font-family:'Khmer OS Siemreap','Noto Sans Khmer',sans-serif;
+    font-size:12px; font-weight:400;}
+  .ar-moul{font-family:'Khmer OS Muol Light','Noto Serif Khmer',serif;
+    font-size:11.5px;}
+  /* [stated] 2026-12-01 (D105): a real gap between the two tick choices,
+     wide enough that they do not read as one phrase. */
+  .ar-gap2{display:inline-block; width:26px;}
+  /* [stated] 2026-12-01 (D108): the six tax ticks under the scope row, three
+     to a line, the way the paper form lays them out. */
+  .ar-tx2{display:grid; grid-template-columns:repeat(3, auto); gap:2px 16px;
+    justify-content:start; margin-top:3px;}
+  .ar-tx2 > span{white-space:nowrap;}
+  /* [stated] 2026-12-01 (D109): CORRECTED - it is an UNDERLINE of the words
+     from the first to the last, not a rule drawn across the column. The
+     earlier ::after rule was 91% of the column, which is wider than the text,
+     and that is exactly what was reported. text-decoration underlines only
+     the glyphs, whatever the column width. */
+  .ar-lh .lh-left .lh-b:first-child{
+    text-decoration:underline; text-underline-offset:3px;
+    text-decoration-thickness:1.2px;}
+  /* [stated] 2026-12-01 (D108): page one fills to the bottom - every block
+     keeps its natural height and only the enterprise-information table grows. */
+  .ar-doc.nr-page.ar-fillpg{display:flex !important; flex-direction:column;}
+  .ar-doc.nr-page.ar-fillpg > *{flex:0 0 auto;}
+  .ar-doc.nr-page.ar-fillpg > .nr-body{flex:1 1 auto; display:flex;
+    flex-direction:column; min-height:0;}
+  .ar-doc.nr-page.ar-fillpg > .nr-body > *{flex:0 0 auto;}
+  .ar-doc.nr-page.ar-fillpg > .nr-body > table.ar-info{flex:1 1 auto;}
+  .ar-wtog{font-weight:400; font-style:normal; color:#8d6e63; cursor:pointer;
+    margin-left:10px; padding:0 5px; border:1px solid #d7ccc8; border-radius:4px;
+    font-size:10px; user-select:none;}
+  .ar-wtog-off{color:#bbb; border-color:#eee;}
+  /* [stated] 2026-12-01 (D118): a blank line above a section heading, added
+     by hand so a section can be pushed onto the next page. One line is one
+     top-level block, so the paginator counts it exactly like a line of text.
+     The control itself carries .ar-wtog as well, so it looks the same as the
+     dots control and the existing print rule already hides it on paper.
+     NOTE: no backtick anywhere in this block - AR_CSS is a template literal. */
+  .ar-gapln{height:1.95em;}
+  /* [stated] 2026-12-01 (D133): the editable rate. A dotted underline shows
+     it can be typed into; it keeps its place when empty.
+     NOTE: no backtick anywhere in this block - AR_CSS is a template literal. */
+  .ar-pct{display:inline-block; min-width:1.7em; text-align:center;
+    border-bottom:1px dotted #777; outline:none;}
+  @media print{ .ar-pct{border-bottom:0;} }
+  /* [stated] 2026-12-01 (D119): where no opinion has been written, the line
+     reads GOAN. It is generated content, not real text, so it never lands in
+     what the user types and never has to be deleted first; arWFit still sees
+     the box as empty, which keeps the mark stable.
+     NOTE: no backtick anywhere in this block - AR_CSS is a template literal. */
+  .ar-wbox-none[data-arnone="1"] > .ar-write::before{content:'គ្មាន';}
+  .ar-gtog{margin-left:8px;}
+  /* [stated] 2026-12-01 (D102): no reserved blank rules - the box is only as
+     tall as its own text, and the rules are added per written line. */
+  .ar-wbox{position:relative; margin:2px 0 8px;}
+  .ar-wl{position:absolute; left:8%; right:2%; top:0; pointer-events:none;}
+  /* box-sizing: the 1px rule must sit INSIDE the 1.95em band, otherwise each
+     band is 1px taller than a text line and the rules drift off the text. */
+  .ar-wl > span{display:block; box-sizing:border-box; height:1.95em;
+    border-bottom:1px dotted #555;}
+  .ar-wbox > .ar-write{position:relative; line-height:1.95; min-height:1.95em;
+    padding-right:2%;}
+  .ar-wbox > .ar-para{position:relative; line-height:1.95; margin:0;}
+  /* [stated] 2026-12-01 (D101): the three scope sub-sections indent their
+     writing area deeper than the heading, the way the paper form does, and
+     all three use the same indent so they line up with one another. */
+  /* តម្លៃដំបូងប៉ុណ្ណោះ - arWFit() វាស់ហើយជំនួសវាដោយ px ពិត */
+  .ar-wbox-in .ar-wl{left:14.5%;}
+  .ar-wbox-in > .ar-write{padding-left:14.5%;}
+  .ar-wbox-v .ar-wl{left:9%;}
+  .ar-wbox-v > .ar-write, .ar-wbox-v > .ar-para{padding-left:9%;}
+  @media print{ .ar-wtog{display:none !important;} }
   /* ៤ ជម្រើសលើជួរតែមួយ ៖ បន្ថយអក្សរបន្តិច និងគ្មានការចុះបន្ទាត់ */
   /* [stated] ជួរតែ១ ៖ ចាប់ពីគែមឆ្វេង បញ្ចប់ត្រង់គែមស្តាំ ដោយចែកចន្លោះស្មើ */
   /* ⚠⚠ [stated] ២០២៦-០៨-១៦ ៖ «ផ្នែកខាងលើកុំឱ្យវាឃ្លាតគ្នាចឹង … រៀបគម្លាត
@@ -57813,6 +58671,84 @@ var AR_CSS = `
     text-align:left; padding-bottom:1px;}
   .ar-l2{padding-left:8%;}
   .ar-l2 .ar-dot{margin:6px 0;}
+  /* [stated] 2026-11-30 (D97): spread the four status lines into columns,
+     the way the original paper form does, instead of running the label and
+     the value together. space-between divides the free space equally
+     between every pair, which is the rule already used by .ar-vi.
+     NOTE: no backtick anywhere in this block - AR_CSS is a template literal.
+     The gap is the floor, so the line never collapses onto itself. */
+  /* [stated] 2026-11-30 (D98): one grid for all four status lines, so the
+     value columns start at the same x on every line - that is what makes
+     the 01 and the 30 line up. Column 1 is the widest label, columns 2 and
+     4 take the leftover space in equal shares and are right aligned, which
+     also aligns the first digit because every date is the same width.
+     NOTE: no backtick anywhere in this block - AR_CSS is a template literal. */
+  .ar-sp-wrap{display:grid; grid-template-columns:max-content 1fr max-content 1fr;
+    column-gap:10px; row-gap:4px; padding-left:8%; padding-right:2%;
+    line-height:2.15; margin:2px 0;}
+  .ar-sp-wrap > span{white-space:nowrap;}
+  /* [stated] 2026-11-30 (D99): the per-year profit-and-loss extract under
+     point NGO, two years side by side, each line label = figure riel.
+     The rule above a subtotal is drawn over the figure column only, the
+     way the paper form does it.
+     NOTE: no backtick anywhere in this block - AR_CSS is a template literal. */
+  .ar-ab{display:grid; grid-template-columns:1fr 1fr; gap:8px 26px;
+    padding-left:8%; padding-right:2%; margin:4px 0 8px;}
+  /* [stated] 2026-12-01 (D127): the year heading hangs to the left of its
+     rows and reads in Muol Light. It is hung with a negative margin rather
+     than indenting the rows, because the rows are nowrap grids whose figure
+     column has a minimum width - pushing them right risks overflow, while the
+     short heading has free space to its left (the block's 8% padding on the
+     left card, the 26px column gap on the right one).
+     weight 400 like every other Muol element here, so no synthetic bold.
+     NOTE: no backtick anywhere in this block - AR_CSS is a template literal. */
+  .ar-abh{font-family:'Khmer OS Muol Light','Noto Serif Khmer',serif;
+    font-weight:400; margin:2px 0 4px; margin-left:-1.6em;}
+  /* [stated] 2026-12-01 (D104): removing the group gap made the block too
+     tight, so the whole block breathes a little more - still the same step
+     on every line, which is what was asked for before. */
+  .ar-abr{display:grid; grid-template-columns:1fr auto minmax(92px,auto) auto;
+    column-gap:8px; line-height:2.3; white-space:nowrap;}
+  .ar-abr > span:nth-child(3){text-align:right;}
+  .ar-abr.ar-abt > span:nth-child(3){border-top:1px solid #555;}
+  .ar-abr.ar-abb > span{font-weight:700;}
+  /* [stated] 2026-12-01 (D102): every line of the block keeps the same
+     spacing, and the star hangs outside the label cell so the words line up
+     with the rows above it. */
+  .ar-abgap{height:0;}
+  .ar-abr.ar-abs > span:first-child{margin-left:-1.15em;}
+  /* [stated] 2026-12-01 (D106): the closing bracket hangs past the column so
+     the digits of (50,252,984) sit under the digits of 50,252,984. */
+  .ar-abr > span.ar-abneg{margin-right:-0.34em;}
+  /* [stated] 2026-12-01 (D102): centre the date cells. Row two (cells 5 to 8,
+     the notice number and its two dates) stays right aligned as before. */
+  .ar-sp-wrap > span:nth-child(4n+2), .ar-sp-wrap > span:nth-child(4n){text-align:center;}
+  /* [stated] 2026-12-01: the notice number 5584 is centred too; only the
+     issued-date cell stays right aligned.
+     [stated] 2026-12-01 (D114): each status line is now its own grid, so this
+     cell is the fourth of the second line, not the eighth of one big grid.
+     The 4n+2 and 4n rules above still mean cells two and four, so they are
+     left exactly as they were. */
+  .ar-sp-wrap.ar-sp-r4 > span:nth-child(4){text-align:right;}
+  /* [stated] 2026-12-01 (D114): the four lines were one block 122px tall, so
+     a page with less room left pushed all four down and stood half empty.
+     Each line is a block of its own now, and the paginator takes as many as
+     fit. The row gap of the old single grid is reproduced with margins that
+     collapse to the same 4px, and the block keeps its 2px outer margins.
+     Column alignment is held by arSpFit(), which measures the widest first
+     and third cell and writes those widths onto every line - the grid cannot
+     do it any more, because each line sizes its own max-content columns.
+     NOTE: no backtick anywhere in this block - AR_CSS is a template literal. */
+  .ar-sp-row + .ar-sp-row{margin-top:4px;}
+  /* [stated] 2026-11-30 (D97): the four dotted lines under the delay reason
+     must sit at equal distances. The first one lives in a flex row whose
+     items are baseline aligned, so its rule sat on the text baseline and the
+     row kept extra room below for descenders - that made the first gap the
+     largest. Aligning to flex-end and giving every rule the same height with
+     no margin makes all three gaps identical. */
+  .ar-l2.ar-dly{align-items:flex-end; line-height:1.9; margin:6px 0 0;}
+  .ar-l2.ar-dly .ar-dot{height:1.9em; margin:0;}
+  .ar-l2.ar-dlym .ar-dot{height:1.9em; margin:0;}
   /* [stated] ធាតុទាំង ១០ ជិតគ្នាពេក — បន្ថែមចន្លោះបញ្ឈរ និងទទឹង */
   /* [stated] ល្មម ៖ មិនជិត មិនឆ្ងាយពេក */
   .ar-grid{display:grid; grid-template-columns:1fr 1fr; gap:4px 26px;
@@ -57855,6 +58791,41 @@ var AR_CSS = `
      ហើយត្រូវកាត់បាត់ពេលព្រីន។ បន្ថែម padding ខាងលើអោយក្បាលឯកសារ
      ដើម្បីទុកកន្លែងអោយវា ជំនួសការកាត់។ */
   .ar-lh .lh-left{margin-top:1.6em;}
+  /* [stated] 2026-12-01 (D110): one size up on this sheet's letterhead and
+     more room between the lines. Measured before: left column 12.5px, right
+     column 15px, line step 27px - the lines read as cramped at that step.
+     Scoped to .ar-lh so the seven other documents that share the letterhead
+     keep their own sizes. */
+  /* [stated] 2026-12-01 (D111): the seal sits level with the ministry line.
+     Measured: seal top 0, ministry line top 22px, because the left column
+     carries margin-top:1.6em and the middle column did not. */
+  .ar-lh .lh-mid{margin-top:1.6em;}
+  /* [stated] 2026-12-01 (D112): the title must sit close under the seal. It
+     was being pushed down because the right column (ornament, barcode and its
+     number) is taller than the seal in print. Taking that column out of the
+     height calculation makes the letterhead as tall as the seal, so the title
+     tucks under the seal in every case and never overlaps it. The barcode
+     keeps its place and cannot collide with the centred title. */
+  /* ⚠⚠ កំណែទី ១ ( position:absolute លើជួរស្តាំ ) **បំបែកប្លង់** ៖ ដកវាចេញពី
+     លំហូរ flex ⇒ flex:1 បែងចែកទទឹងឱ្យតែ ២ ជួរ ⇒ ត្រារើកទៅស្តាំ ហើយឡើង
+     ជាន់លើ «ព្រះរាជាណាចក្រកម្ពុជា» និងបារកូដ ។ ⇒ បោះចោល ។
+     [stated] 2026-12-01 (D112b): keep the right column in the flex flow - the
+     three columns must keep sharing the width - and cancel only its effect on
+     the letterhead HEIGHT with a negative bottom margin. A flex line is as
+     tall as its tallest item, so this bites only while the barcode column is
+     the taller one and does nothing when the seal is; the column itself does
+     not move a pixel. */
+  .ar-lh .lh-right{margin-bottom:-34px;}
+  /* [stated] 2026-12-01 (D111): a long enterprise name wraps under the name,
+     not under the label, so the cell is split into a label column and a value
+     column. min-width:0 is required - a flex item defaults to min-width:auto
+     and would refuse to wrap. */
+  .ar-nrow{display:flex; align-items:flex-start; gap:5px;}
+  .ar-nrow > .ar-nk{flex:0 0 auto;}
+  .ar-nrow > .ar-nv{flex:1 1 auto; min-width:0;}
+  .ar-lh .lh-col{line-height:31px;}
+  .ar-lh .lh-left{font-size:13.5px;}
+  .ar-lh .lh-right{font-size:16px;}
   /* [stated] ចំណងជើងខិតឡើងលើ កៀកនឹងត្រា */
   /* [stated] ឈ្មោះសវនករ ប្រើ Khmer OS Muol Light */
   .ar-aud td b,.ar-muol{font-family:'Khmer OS Muol Light','Noto Serif Khmer',serif; font-weight:400;}
@@ -57879,7 +58850,11 @@ var AR_CSS = `
   /* ---- ជួរ ស្លាក ៖ តម្លៃ ក្នុងតារាងព័ត៌មាន ---- */
   /* [stated] ការបង្រួមខ្លាំងធ្វើអោយខុសខ្នាត ហើយទំព័រទី១ នៅសល់ចន្លោះច្រើន។
      ត្រលប់មកខ្នាតធម្មតាវិញ — វាស់បាន ៧០៨px ក្នុង ៩៥៧px ដូច្នេះមានកន្លែង។ */
-  .ar-info{font-size:12px;}
+  /* [stated] 2026-12-01 (D112): one size up from the auditor row down to the
+     bottom of the information table. Measured before: 11.5 / 12 / 12px. */
+  .ar-info{font-size:13px;}
+  .ar-aud{font-size:12.5px;}
+  .ar-src{font-size:13px;}
   /* ⭐⭐ [stated] ២០២៦-១១-១៤ ៖ «របាយការណ៍សវនកម្ម នៅតែមិនទាន់ខិតតារាង
      ចូលក្នុងទំព័រទី ១» ។
      ⚠ វាស់បាន ( ទិន្នន័យតេស្តទទេ ) ៖ ទំព័រ ១ មានកន្លែងទំនេរ ១៦២,៩mm
@@ -57915,7 +58890,10 @@ var AR_CSS = `
   /* ក្បាល · ចំណងជើង · ក្រឡាសវនករ ៖ បង្រួមបញ្ឈរដែរ */
   /* ⚠ -22px ធ្វើអោយចំណងជើងឡើងជាន់លើត្រា។ -4px កៀកគ្រប់គ្រាន់
      ដោយនៅមានចន្លោះតូចមួយ។ */
-  .ar-title{margin:-4px 0 1px !important;}
+  /* [stated] 2026-12-01 (D112): with the barcode column no longer pushing the
+     title down, -4px left only a 2px gap under the seal - too tight. 4px gives
+     about 10px of air: close to the seal, not touching it. */
+  .ar-title{margin:4px 0 1px !important;}
   .ar-orn{margin:0 0 5px !important;}
   /* [stated] អក្សរកៀកគ្នាពេក — បន្ថែមគម្លាតលើ និងក្រោម */
   .ar-aud td{line-height:2.1 !important; padding:8px 10px !important;}
@@ -57971,13 +58949,50 @@ function smSignDate(){
 
 /* កាលបរិច្ឆេទសម្រាប់បន្ទាត់ «-បាន…» ៖ ISO → «ថ្ងៃទី០៨ ខែកញ្ញា ឆ្នាំ២០១៥» ;
    អ្វីដែលវាយដោយដៃ បញ្ចេញដដែល ; ទទេ → «គ្មាន»។ */
+/* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D120 ) ៖ «ថ្ងៃខែឆ្នាំ បានចុះបញ្ជីនៅអគ្គនាយក
+   ដ្ឋានពន្ធដារនៅ ជួយដាក់ជាលេខខ្មែរ ដូច បានចុះបញ្ជីនៅក្រសួងពាណិជ្ជកម្មនៅ» ។
+   ⚠ មូលហេតុ ៖ មុខងារនេះបម្លែងទៅលេខខ្មែរ **តែពេលទម្រង់ជា YYYY-MM-DD** ។
+     ថ្ងៃចុះបញ្ជីពាណិជ្ជកម្មមកពីប្រអប់ type=date ⇒ ISO ⇒ ចេញខ្មែរ ;
+     ថ្ងៃចុះបញ្ជីពន្ធដារមកជាអក្សរ «21-10-2025» ⇒ ធ្លាក់ទៅជួរបម្រុង ។
+   ⇒ ទទួលទម្រង់ដែលប្រើជាទូទៅ រួចបម្លែងទៅ ISO សិន ។
+   ⚠ អក្សរដែលមិនមែនជាថ្ងៃខែ នៅចេញដដែល — មិនបង្ខំ ។ */
+function smIso(t){
+  var m = String(t || '').trim().match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/);
+  if(m) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+  m = String(t || '').trim().match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/);
+  if(m) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+  return '';
+}
 function smDay(v){
   var t = String(v == null ? '' : v).trim();
   if(!t) return 'គ្មាន';
-  if(/^\d{4}-\d{2}-\d{2}$/.test(t)){
-    try{ return khmerDMY(t); }catch(e){}
+  var iso = smIso(t);
+  if(iso){
+    try{ return khmerDMY(iso); }catch(e){}
   }
   return 'ថ្ងៃទី ' + escML(t);
+}
+/* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D120 ) ៖ «ថ្ងៃសុំបិទ មាន តែដាក់ថាគ្មាន» ។
+   ⚠ មូលហេតុ ៖ ជួរនោះអាន `ci.closeDate` តែមួយគត់ ខណៈថ្ងៃដែលវាយចូលរស់នៅ
+     ក្នុងជួរកម្មវិធីសវនកម្ម ( ស្នើសុំបិទ + ថ្ងៃ ) ⇒ នៅទទេ ⇒ «គ្មាន» ។
+   ⚠ កាតគណនាទាញថ្ងៃនោះរួចហើយ ( `CC.closeFromCover` ប្រភេទ ) ⇒ ប្រើប្រភព
+     ដដែល ជំនួសការទាយ ។
+   ⚠ លំដាប់ ៖ តម្លៃវាយដោយដៃឈ្នះលើការទាញស្វ័យប្រវត្តិ ឈ្នះលើ «គ្មាន» ។ */
+function smCloseDate(ci){
+  var v = String(((ci || {}).closeDate) || '').trim();
+  if(v) return v;
+  try{
+    var cs = String((window.CalcCard && CalcCard.state && CalcCard.state.closeDate) || '').trim();
+    if(cs) return cs;
+  }catch(e){}
+  try{
+    var cv = (typeof window.__getTOICoverInfo === 'function') ? (window.__getTOICoverInfo() || {}) : {};
+    if(String(cv.auditTypeChoice || '').indexOf('បិទ') >= 0){
+      var d = String(cv.auditTypeDate || '').trim();
+      if(d) return d;
+    }
+  }catch(e){}
+  return '';
 }
 
 /* ស្ថានភាពធីកទាំង ៤ */
@@ -58067,6 +59082,26 @@ function smYN(key, has){
   };
   return one(1, 'មាន') + ' &nbsp;&nbsp;&nbsp;' + one(0, 'គ្មាន');
 }
+/* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D123 ) ៖ «មានសកម្មភាពអាជីវកម្ម តែមិនបាន
+   ដាក់ សកម្មភាពអ្វីចូលខាងក្នុង» ។
+   ⚠ មូលហេតុ ៖ ឈ្មោះវាលខុស ។ ប្រយោគនោះអាន `ci.activity` ឯ COVER ផ្តល់វា
+     ក្រោមឈ្មោះ `businessActivity` ⇒ មិនដែលមានតម្លៃ ⇒ ចន្លោះទទេ ។
+   ⚠ កូដកន្លែងផ្សេងធ្វើលំដាប់នេះរួចហើយ ( `ci.businessActivity ||
+     ci.activity` ) ⇒ ច្បាប់ដដែល ។
+   ⚠ គ្មានសោះ ⇒ ទុកទទេ មិនបំពេញពាក្យណាមួយជំនួស ។ */
+function smActivity(ci){
+  var v = String(((ci || {}).activity) || '').trim();
+  if(v) return v;
+  v = String(((ci || {}).businessActivity) || '').trim();
+  if(v) return v;
+  try{
+    if(typeof getCoverBusinessActivity === 'function'){
+      v = String(getCoverBusinessActivity() || '').trim();
+      if(v) return v;
+    }
+  }catch(e){}
+  return '';
+}
 function smBody(){
   var x = arCtx(), c = x.c, ci = x.ci;
   /* [stated] ឆ្នាំត្រូវតាម **ការិយសវនកម្មរបស់កម្មវិធីដែលបានជ្រើស** មិនមែន
@@ -58119,8 +59154,8 @@ function smBody(){
   H.push('<div class="sm-h1">I- <u>សាវតា</u></div>');
   H.push('<p class="sm-p">យើងខ្ញុំជាមន្ត្រីសវនករ បានចុះធ្វើសវនកម្មសហគ្រាស ' + escML(c.name || '') +
     ' លេខអត្តសញ្ញាណកម្មសារពើពន្ធ ' + escML(c.tin || '') + ' មានសកម្មភាពអាជីវកម្ម ' +
-    escML(ci.activity || '') + ' ក្នុងការិយបរិច្ឆេទសវនកម្ម ' + escML(per) + '។</p>');
-  H.push('<p class="sm-p">ក្រុមហ៊ុនមានព័ត៌មានឯកសារសវនកម្មតាមការតម្រៀបរបស់រដ្ឋបាលសារពើពន្ធមួយចំនួនដូចខាងក្រោម៖</p>');
+    escML(smActivity(ci)) + ' ក្នុងការិយបរិច្ឆេទសវនកម្ម ' + escML(per) + '។</p>');
+  H.push('<p class="sm-p">ក្រុមហ៊ុនមានព័ត៌មានឯកសារសវនកម្មតាមការតម្រូវរបស់រដ្ឋបាលសារពើពន្ធមួយចំនួនដូចខាងក្រោម៖</p>');
   /* [stated] កាលបរិច្ឆេទត្រូវសរសេរជាថ្ងៃ-ខែ-ឆ្នាំពេញ (មិនមែន 2001-05-08)
      ហើយបើ Data Entry គ្មានថ្ងៃបញ្ឈប់អាជីវកម្មទេ សរសេរ «គ្មាន»។ */
   /* [stated] ២០២៦-០៨-១៦ ៖ «បានដាក់លិខិតសុំបញ្ឈប់អាជីវកម្មជាស្ថាពរចាប់ពី
@@ -58128,7 +59163,8 @@ function smBody(){
      ពីរខាងលើដែរ («…នៅគ្មាន») ដូច្នេះដាក់ «៖ » ទាំងបី។ */
   H.push('<div class="sm-l">-បានចុះបញ្ជីនៅក្រសួងពាណិជ្ជកម្មនៅ៖ ' + smDay(ci.commerceRegDate) + '</div>');
   H.push('<div class="sm-l">-បានចុះបញ្ជីនៅអគ្គនាយកដ្ឋានពន្ធដារនៅ៖ ' + smDay(ci.taxRegDate) + '</div>');
-  H.push('<div class="sm-l">-បានដាក់លិខិតសុំបញ្ឈប់អាជីវកម្មជាស្ថាពរចាប់ពី៖ ' + smDay(ci.closeDate) + '</div>');
+  H.push('<div class="sm-l">-បានដាក់លិខិតសុំបញ្ឈប់អាជីវកម្មជាស្ថាពរចាប់ពី៖ ' +
+    smDay(smCloseDate(ci)) + '</div>');
   H.push('<div class="sm-l">-បានប្រកាសបង់ពន្ធសរុបក្នុងឆ្នាំ ' + escML(per) + ' ដូចខាងក្រោម៖</div>');
   H.push(smPaidTable(years));
 
@@ -58445,15 +59481,28 @@ var SM_CSS = `
   /* [stated] ២០២៦-០៨-១២ ៖ បន្ថយគម្លាតពី «ជម្រាបជូន» រហូតដល់ «បានប្រកាស
      បង់ពន្ធ» ដើម្បីអោយតារាងឡើងលើទំព័រតែមួយ។ គម្លាតភាគច្រើនស្ថិតនៅ
      margin របស់ប្លុក មិនមែន line-height ទេ — កាត់ទាំងពីរ។ */
+  /* [stated] 2026-12-01 (D124): the greeting reads at the same size as the
+     addressee lines below it. Measured: this was 13px against their 14px. */
   .sm-to{text-align:center; font-family:'Khmer OS Muol Light','Noto Serif Khmer',serif;
-    font-size:13px; margin:10px 0 3px; color:#1a237e;}
+    font-size:14px; margin:10px 0 3px; color:#1a237e;}
   .sm-to2{text-align:center; font-family:'Khmer OS Muol Light','Noto Serif Khmer',serif;
     font-size:14px; margin-bottom:2px; color:#1a237e;}
   .sm-to3{text-align:center; font-family:'Khmer OS Muol Light','Noto Serif Khmer',serif;
     font-size:14px; margin-bottom:10px; color:#1a237e; line-height:1.5;}
   .sm-to2:last-of-type{margin-bottom:10px;}
   /* ស្លាក «កម្មវត្ថុ ៖» និង text-indent របស់កថាខណ្ឌ ប្រើលេខតែមួយ */
-  .sm-doc{--sm-lab:96px;}
+  /* [stated] 2026-12-01 (D122): the subject text sits closer to its label.
+     Measured in the real document, with the embedded Muol face and the
+     authored 13.5px: the label KAMMAVATTHU is 57.7px wide, but the box was
+     96px, so 38px of empty space stood between the label and the text.
+     64px leaves a clean 6px gap.
+     An earlier measurement of 91.1px was wrong - it came from a bare test
+     frame that had none of the embedded fonts, so a wider fallback face was
+     measured. Measure inside the real document, never in an empty frame.
+     This one number also drives the paragraph first-line indent and the dash
+     lines, so they all move left together and the alignment the document
+     requires between them is kept. */
+  .sm-doc{--sm-lab:64px;}
   /* ⚠ ការចូលបន្ទាត់រួម ៖ ជាភាគរយ មិនមែន px — ទំព័រព្រីនធំជាងអេក្រង់
      ដូច្នេះ px ដែលវាស់លើអេក្រង់ខុសនៅលើក្រដាស។ ដាក់លើប្លុកនីមួយៗ
      មិនមែនលើប្រអប់រុំទេ ព្រោះ paginator បោះប្រអប់រុំចោល។
@@ -58497,8 +59546,28 @@ var SM_CSS = `
      ⚠⚠ ការបន្ថែម spacing **ប្តូរចំនួនទំព័រ** ព្រោះ paginator វាស់តាមកម្ពស់ពិត
        ⇒ ត្រូវសាកល្បងឡើងវិញ ; ការបំបែកតារាងថ្មី (narrSplitTable) ជួយកុំអោយ
        ទំព័រសល់ធំពេលតារាងលែងសម។ */
-  .sm-doc .sm-p, .sm-doc .sm-subj{margin-top:11px; margin-bottom:11px; line-height:2.0;}
-  .sm-doc .sm-l, .sm-doc .sm-ck{line-height:2.05; margin-top:4px; margin-bottom:4px;}
+  /* [stated] 2026-12-01 (D123): tighter from the second paragraph of part I
+     down through the dash lines. Only the bottom margin drops to 6px, so the
+     gap between the two paragraphs still collapses to the top margin of 11px
+     and stays exactly as it was, while paragraph to dash line and dash line
+     to dash line both become 6px. Section headings (16px) are unaffected. */
+  .sm-doc .sm-p, .sm-doc .sm-subj{margin-top:11px; margin-bottom:6px; line-height:2.0;}
+  /* [stated] 2026-12-01 (D122): one even step from the first paragraph of
+     part I down to the last dash line - the dash lines now take the same
+     margin as the paragraphs, so paragraph to paragraph, paragraph to line
+     and line to line all measure the same once margins collapse.
+     The tick lines keep their own tighter rhythm. */
+  .sm-doc .sm-ck{line-height:2.05; margin-top:4px; margin-bottom:4px;}
+  .sm-doc .sm-l{line-height:2.05; margin-top:6px; margin-bottom:6px;}
+  /* [stated] 2026-12-01 (D122): the preview must read at the size this
+     stylesheet authors (13.5px). The preview wraps the document body in a
+     .nr-shell table, so the app's global table{font-size:12.8px} was winning
+     there, which shrank the text while the fixed-width subject label box did
+     not shrink - that is the gap that was reported. The printed page and the
+     measuring host use .nr-body, not a table, so neither moves and the page
+     count is unchanged. Same leak as D113, for the other document.
+     NOTE: no backtick anywhere in this block - SM_CSS is a template literal. */
+  .sm-doc .nr-shell > tbody > tr > td{font-size:13.5px;}
   .sm-doc .sm-h1{margin-top:16px; margin-bottom:9px;}
   .sm-doc .sm-per{margin-top:15px; margin-bottom:5px;}
   .sm-doc .sm-ag{line-height:2.15;}
@@ -58773,7 +59842,7 @@ function smwHtml(forPrint){
         '<span class="k2">បណ្ណាធិការ៖</span><span class="v2">' + esc(c.acc) + '</span></div>' +
       '<div class="smw-r"><span class="bq">▪</span><span class="k2">សកម្មភាពអាជីវកម្ម៖</span><span class="v2">' + esc(c.act) + '</span></div>' +
       /* [stated] ២០២៦-១១-១៨ ៖ ជួរនេះសរសេរបន្ត មិនចុះបន្ទាត់ ⇒ `smw-run` */
-      '<div class="smw-r smw-run"><span class="bq">▪</span><span class="k2">ទូរសព្ទ៖</span><span class="v2">' + esc(c.phone) + '</span>' +
+      '<div class="smw-r smw-run"><span class="bq">▪</span><span class="k2">ទូរស័ព្ទ៖</span><span class="v2">' + esc(c.phone) + '</span>' +
         '<span class="k2">អាសយដ្ឋាន៖</span><span class="v2">' + esc(c.addr) + '</span></div>' +
     '</div>' +
     '<div class="smw-h"><span class="smw-n">II.</span>កិច្ចសហការរបស់អ្នកជាប់ពន្ធ៖</div>' +
@@ -59250,8 +60319,25 @@ function trkMinFoot(c, pageNo, total){
 const TRK_MIN_CSS = `.trk-min-doc h4{font-family:'Khmer OS Muol Light','Noto Serif Khmer',serif; text-align:center; font-size:15px; margin:0 0 18px;}
      .trk-min-doc .nr-body > *{margin:0 0 6px !important;}
      .trk-min-doc .nr-body > .trk-m-h{margin:12px 0 6px !important;}
+     /* [stated] 2026-12-01 (D135): the tax-type lines are indented on paper
+        exactly as on screen. The indent the user sees comes from a rule
+        scoped to the on-screen panels (#view-tracking / #docs-modal), which
+        the print host never receives, while this sheet set the left margin to
+        zero - so the lines sat flush left only on paper.
+        This sheet is injected into BOTH the measuring host and the printed
+        page, so the measurement stays in step; a left margin changes no
+        height, so no page can move.
+        NOTE: no backtick anywhere in this block - TRK_MIN_CSS is a literal. */
      .trk-min-doc .nr-body > .trk-m-list{margin:0 0 6px !important;}
-     .trk-min-doc .trk-m-li{margin:0 !important; line-height:1.9;}
+     /* [stated] 2026-12-01 (D135): the tax-type lines carry the same indent
+        on paper as on screen. The indent comes from padding on each LINE -
+        rule #view-tracking .trk-m-li{padding-left:2.4em} - which is scoped to
+        the on-screen panels, so the print host never received it and the
+        lines sat flush left only on paper. Same value, not an approximation,
+        so screen and paper agree exactly.
+        This sheet reaches both the measuring host and the printed page, so
+        the measurement stays in step. */
+     .trk-min-doc .trk-m-li{margin:0 !important; padding-left:2.4em; line-height:1.9;}
      .trk-min-doc .trk-m-li2{display:flex; gap:14px; align-items:baseline;}
      .trk-min-doc .trk-m-li2 .trk-m-lx{flex:1 1 auto;}
      .trk-min-doc .trk-m-li2 .trk-m-dt{flex:0 0 250px; white-space:nowrap;}
@@ -60188,6 +61274,10 @@ CC.blank=function(){
       markup:{},              // កម្រិតចំណេញសុទ្ធ ៖ មេគុណ mark-up លើថ្លៃដើម (1.1 · 1.15 · 1.2)
       charity:z(), intAdj:z(), foreign:z(), dividend:z(), minTaxDecl:z(),   // ជួរតែមួយ អានតែប៉ុណ្ណោះ
       toiPaid:z(), toiPaidAudit:z(), toiPaidLate:z(),   // បង់ ៖ សាលកបត្រ · សវនកម្ម · យឺតយ៉ាវ
+      /* ⭐⭐ [stated] ២០២៦-១១-២៩ ( D94 ) ៖ ចំនួន «ក្នុងសវនកម្ម» ដែលវាយដោយដៃ ។
+         ឯកសារសវនកម្មមិនបានផ្ទុក ⇒ គ្មានប្រភព ⇒ ត្រូវចងភ្ជាប់ត្រង់នេះ
+         បើមិនដូច្នោះការទាញពីសាលកបត្រលើកក្រោយនឹងលុបវាចោលស្ងាត់ៗ ។ */
+      auMan:{},
       waive:{},               /* ធីក = មិនកំណត់ពន្ធឆ្នាំនោះ (លំអៀងអត្រាប្តូរប្រាក់) */
       tmarginAll:"", markupAll:"",   /* កំណត់ម្តងសម្រាប់គ្រប់ឆ្នាំ — ឆ្នាំណាបំពេញផ្ទាល់ ឈ្នះ */
       /* [stated] ការកាត់ចំណាយសម្រាប់គ្រប់ឆ្នាំ ៖ រើសមូលដ្ឋានចំណាយ រួចដាក់ %
@@ -60204,7 +61294,9 @@ CC.blank=function(){
     /* ⭐ `inputCut` = អតប លើធាតុចូល ដែល **មិនអនុញ្ញាត** ( កាត់ចេញ ) — D48 */
     /* ⭐ `creditCutCF` · `creditCutYear` = ឥណទានដែល **មិនអនុញ្ញាត** — D50 */
     vat:{ inputDeclared:z(), inputAllowed:z(), inputCut:z(), creditCF:z(), creditCutCF:z(),
-          creditYear:z(), creditCutYear:z(), paid:z(), paidAudit:z(), paidLate:z(), msel:{} },
+          creditYear:z(), creditCutYear:z(), paid:z(), paidAudit:z(), paidLate:z(),
+          auMan:{},   /* D94 ៖ «ក្នុងសវនកម្ម» វាយដោយដៃ */
+          msel:{} },
     /* កំណត់ពន្ធដែលចុចមកពីជំហានទី៤–៧ */
     tin:"",                 /* សហគ្រាសដែលកាតុនេះជារបស់ — ប្តូរ TIN = លុបចាប់ផ្តើមថ្មី */
     assessments:[],
@@ -60214,7 +61306,8 @@ CC.blank=function(){
              ib:d.ib||"m",                     /* មូលដ្ឋានការប្រាក់ ៖ a=ប្រចាំឆ្នាំ · m=ប្រចាំខែ */
              msel:{},                          /* ខែដែលគិត តាមឆ្នាំ ៖ "1-12" · "3,6,9" */
              irate:{},                         /* អត្រាការប្រាក់កម្ចី បើកែដោយដៃ (ជាភាគរយទសភាគ) */
-             base:z(),paid:z(),paidAudit:z(),paidLate:z()};
+             base:z(),paid:z(),paidAudit:z(),paidLate:z(),
+             auMan:{}};                        /* D94 ៖ «ក្នុងសវនកម្ម» វាយដោយដៃ */
       if(d.kind==="loan"){ t.loan=z(); t.mo={}; t.ibase={}; Y.forEach(function(y){t.mo[y]=12;}); }
       /* ⚠ `np:true` មានន័យថា «គ្មានការប្រាក់» — ត្រឹមត្រូវសម្រាប់ពន្ធបន្ថែម
          រាំងស្ទះ តែ **មិនត្រឹមត្រូវសម្រាប់ពន្ធប៉ាតង់ទេ** ដែលមានការប្រាក់
@@ -60485,7 +61578,8 @@ CC.setYears=function(list){
   /* ⚠ `inputCut` ត្រូវតែនៅក្នុងបញ្ជីនេះ ៖ បើភ្លេច ការកាត់នឹងបាត់ស្ងាត់ៗ
      ពេលបញ្ជីឆ្នាំប្តូរ ( មេរៀនដដែលនឹងវាលថ្មីមុនៗ ) ។ */
   ["inputDeclared","inputAllowed","inputCut","creditCF","creditCutCF",
-   "creditYear","creditCutYear","paid","paidAudit","paidLate"].forEach(function(k){ s.vat[k]=remap(s.vat[k]); });
+   "creditYear","creditCutYear","paid","paidAudit","paidLate",
+   "auMan"].forEach(function(k){ s.vat[k]=remap(s.vat[k]||{}); });
   /* ⚠ រូបមន្តសម្គាល់តាម `<វាល>|<ឆ្នាំ>` ⇒ ពេលដកឆ្នាំចេញ ត្រូវដករូបមន្ត
      របស់ឆ្នាំនោះដែរ បើមិនដូច្នេះវាគណនាទៅក្នុងឆ្នាំដែលលែងមាន ។ */
   var remapFx=function(o){
@@ -60498,8 +61592,9 @@ CC.setYears=function(list){
   };
   s.toi.findings.forEach(function(f){ f.amt=remap(f.amt); remapFx(f); });
   remapFx(s.toi); remapFx(s.vat);
-  ["charity","intAdj","foreign","dividend","minTaxDecl","toiPaid","toiPaidAudit","toiPaidLate","costOfSales","opexDecl","intExpDecl"]
-    .forEach(function(k){ s.toi[k]=remap(s.toi[k]); });
+  ["charity","intAdj","foreign","dividend","minTaxDecl","toiPaid","toiPaidAudit","toiPaidLate","costOfSales","opexDecl","intExpDecl",
+    "auMan"]
+    .forEach(function(k){ s.toi[k]=remap(s.toi[k]||{}); });
   (s.toi.blocks||[]).forEach(function(b){
     b.amt=remap(b.amt); (b.items||[]).forEach(function(i){ i.amt=remap(i.amt); });
   });
@@ -60530,6 +61625,7 @@ CC.setYears=function(list){
     });
     t.base=remap(t.base); t.paid=remap(t.paid);
     t.paidAudit=remap(t.paidAudit||{}); t.paidLate=remap(t.paidLate||{});
+    t.auMan=remap(t.auMan||{});                     /* D94 */
     if(t.kind==="loan"){
       t.loan=remap(t.loan);
       var m={}; ys.forEach(function(y){ m[y]=+t.mo[y]||12; }); t.mo=m;
@@ -60749,11 +61845,22 @@ CC.pullFromMtr=function(quiet){
   /* សរុបពីសាលកបត្រ ដក ទឹកប្រាក់សវនកម្ម → ជួរ «តាមសាលកបត្រ» ;
      ទឹកប្រាក់សវនកម្ម → ជួរ «ក្នុងសវនកម្ម»។ សរុបនៅដដែល តែការបែងចែក
      ត្រឹមត្រូវ ដូច្នេះការគណនាការប្រាក់ និងពន្ធនៅសល់ក៏ត្រឹមត្រូវដែរ។ */
+  /* ⭐⭐⭐ [stated] ២០២៦-១១-២៩ ( D94 ) ៖ «ដោយសារនៅផ្នែកសវនកម្មយើងមិនបាន
+     Upload file excel ចឹងផ្នែកការគណនាគួរតែអាចចុចដកដោយដៃបាន» ។
+     ⚠ មុននេះ ៖ គ្មានប្រភពសវនកម្ម ⇒ `au = 0` ជានិច្ច ⇒ ចំនួនដែលវាយដោយដៃ
+       ត្រូវលុបចោលរាល់ពេលទាញពីសាលកបត្រ ⇒ ទឹកប្រាក់ទាំងអស់ចូលជួរ
+       «តាមសាលកបត្រ» ហើយត្រូវដកចេញពីការកំណត់ពន្ធទាំងស្រុង ។
+     ⇒ ឥឡូវ ៖ ប្រភពគ្មានតួលេខសម្រាប់ឆ្នាំនោះ ⇒ យកលេខដែលវាយ ( `auMan` ) ។
+     ⚠ ប្រភពមានតួលេខ ⇒ **ឯកសារឈ្នះ** ( វិធានផ្ទះ ) ។
+     ⚠ `auMan` ទទេ ⇒ ០ ⇒ ឯកសារចាស់មិនប្រែតម្លៃសោះ ។ */
   var fillSplit=function(t,d,ad,ld){
     var n=0;
+    var man=t.auMan||{};
     s.years.forEach(function(y){
       if(d[y]==null) return;
-      var tot=+d[y]||0, au=ad?(+ad[y]||0):0;
+      var tot=+d[y]||0;
+      var au=(ad&&ad[y]!=null)?(+ad[y]||0):((man[y]!=null)?(+man[y]||0):0);
+      if(!(au>0)) au=0;
       if(au>tot) au=tot;
       var la=ld?(+ld[y]||0):0;
       if(la>tot-au) la=tot-au;
@@ -60783,15 +61890,20 @@ CC.pullFromMtr=function(quiet){
       var dd=takeAudit(nm); if(dd) s.years.forEach(function(y){ if(dd[y]!=null) ta[y]=(ta[y]||0)+(+dd[y]||0); });
       var dl=takeLate(nm);  if(dl) s.years.forEach(function(y){ if(dl[y]!=null) tl[y]=(tl[y]||0)+(+dl[y]||0); });
     });
+    /* ⭐ D94 ៖ ដូច `fillSplit` ដែរ — ប្រភពគ្មានតួលេខ ⇒ យកលេខដែលវាយដោយដៃ ។ */
+    s.toi.toiPaidAudit=s.toi.toiPaidAudit||{}; s.toi.auMan=s.toi.auMan||{};
     s.years.forEach(function(y){
-      var tot=tp[y]||0, au=ta[y]||0; if(au>tot) au=tot;
+      var tot=tp[y]||0;
+      var au=(ta[y]!=null)?(+ta[y]||0):((s.toi.auMan[y]!=null)?(+s.toi.auMan[y]||0):0);
+      if(!(au>0)) au=0;
+      if(au>tot) au=tot;
       var la=tl[y]||0; if(la>tot-au) la=tot-au;
-      s.toi.toiPaid[y]=tot-au-la; s.toi.toiPaidAudit=s.toi.toiPaidAudit||{}; s.toi.toiPaidAudit[y]=au;
+      s.toi.toiPaid[y]=tot-au-la; s.toi.toiPaidAudit[y]=au;
     });
     hit++;
   }
   var vat=take("អាករលើតម្លៃបន្ថែម");
-  if(vat && fillSplit({paid:s.vat.paid,paidAudit:s.vat.paidAudit},vat,
+  if(vat && fillSplit({paid:s.vat.paid,paidAudit:s.vat.paidAudit,auMan:s.vat.auMan||{}},vat,
                       takeAudit("អាករលើតម្លៃបន្ថែម"),takeLate("អាករលើតម្លៃបន្ថែម"))) hit++;
   if(!quiet){ CC.persist(); CC.render(); }
   return hit
@@ -61324,7 +62436,10 @@ CC.repair=function(s){
     (s.years||[]).forEach(function(y){ s.toi.tmargin[y]=s.toi.targetMargin; });
     s.toi.targetMargin="";
   }
-  s.taxes.forEach(function(t){ if(!t.paidAudit) t.paidAudit={}; if(!t.paidLate) t.paidLate={}; if(!t.ib) t.ib="m"; if(!t.msel) t.msel={}; if(!t.irate) t.irate={}; if(!t.ibase) t.ibase={};
+  /* ⭐ D94 ៖ ឯកសារសម័យមុនគ្មាន `auMan` ⇒ បង្កើតទទេ ( ទទេ = អាកប្បកិរិយាដដែល ) */
+  if(!s.toi.auMan) s.toi.auMan={};
+  if(!s.vat.auMan) s.vat.auMan={};
+  s.taxes.forEach(function(t){ if(!t.auMan) t.auMan={}; if(!t.paidAudit) t.paidAudit={}; if(!t.paidLate) t.paidLate={}; if(!t.ib) t.ib="m"; if(!t.msel) t.msel={}; if(!t.irate) t.irate={}; if(!t.ibase) t.ibase={};
     if(t.amt && t.def==null){ var d0=TAX_DEFS.filter(function(x){return x.id===t.id;})[0]; if(d0) t.def=d0.def||0; } });
   /* ⭐⭐⭐ ការដកការផ្ទេរខុសរបស់ខ្ញុំចេញ ( ២០២៦-០៩-០៨, ជុំទី ២ ) ៖
      ជុំមុនខ្ញុំសម្គាល់ក្រឡាដែលកាន់ ១០,០០០,០០០ ថា «អ្នកប្រើវាយ» ( `userSet` )
@@ -62026,6 +63141,26 @@ CC.compute=function(){
       });
     }
     var turnDecl=+t.turnoverDeclared[y]||0;
+
+    /* ⭐⭐⭐ [stated] ២០២៦-១១-២៧ ៖ «ពេល MARK UP លើថ្លៃដើម គួរយកមេគុណនោះ
+       គុណនឹងចំណាយថ្លៃដើម ជាផលរកឃើញថ្មី ដោយដកផលបានប្រកាសចេញ
+       ជាលំអៀងផលរកឃើញ» ។
+         ផលរបរតាម mark-up = មេគុណ × ចំណាយថ្លៃដើម ( B4+B5+B6 ជំហានទី៥ )
+         លំអៀងផលរកឃើញ     = ផលរបរតាម mark-up − ផលរបរបានប្រកាស
+       ⚠ អប្បបរមា ០ ៖ ការកំណត់ឡើងវិញមិនអាចធ្វើឱ្យចំណេញធ្លាក់ចុះបានទេ ។
+       ⚠ បូកចូល `findAll` ⇒ វាដើរដូចផលរកឃើញដទៃគ្រប់កន្លែង ( ផលរបរ ·
+         ពន្ធអប្បបរមា ១% · បរិយាយ · ទម្រង់ ) ដោយមិនបាច់កែកន្លែងផ្សេង ។
+       ⚠ អតបមិនប៉ះ ៖ `findVat` ដាច់ដោយឡែក ។
+       ⚠ ដើរតែពេលឧបករណ៍ «កម្រិតចំណេញ» បើក ( ដូចច្បាប់ដែលមានស្រាប់ ) ។ */
+    var mkOwn0=num(t.markup[y]), mkAll0=num(t.markupAll);
+    if(String(t.adjTool||"")!=="margin"){ mkOwn0=0; mkAll0=0; }
+    var mkUse =(mkOwn0>1)?mkOwn0:((mkAll0>1)?mkAll0:0);
+    var mkCost=Math.abs(+CC.costOfSales(y)||0);
+    /* ⚠ បង្គត់ ៖ មេគុណទសភាគ × រៀល បង្កើតសំណល់ក្បៀស ( 880000000.0000001 ) */
+    var mkTurn=(mkUse>1&&mkCost>0)?Math.round(mkUse*mkCost):0;
+    var mkFind=mkTurn>0?Math.max(0,mkTurn-turnDecl):0;
+    findAll+=mkFind;
+
     var turnNew =turnDecl+findAll;
     var vatBase =(+t.turnoverVatDeclared[y]||0)+findVat;
 
@@ -62094,9 +63229,13 @@ CC.compute=function(){
     var tmOwn=num(t.tmargin[y]), tmAll=num(t.tmarginAll);
     var target=null, byMarkup=false;
     if(String(t.adjTool||"")!=="margin"){ mkOwn=0; mkAll=0; tmOwn=0; tmAll=0; }
-    if(mkOwn>1){ target=1-1/mkOwn; byMarkup=true; }
-    else if(tmOwn!==0){ target=tmOwn/100; }
-    else if(mkAll>1){ target=1-1/mkAll; byMarkup=true; }
+    /* ⭐⭐ [stated] ២០២៦-១១-២៧ ៖ mark-up ដើរតាមវិធីថ្មី ( ផលរបរ = មេគុណ ×
+       ថ្លៃដើម ⇒ ផលរកឃើញ ) រួចហើយខាងលើ ⇒ វា **លែងបម្លែងទៅជាកម្រិតចំណេញ**
+       ទៀតទេ ⇒ លែងមាន «បន្ទុកចំណាយត្រូវកាត់ចេញ» សម្រាប់ឆ្នាំនោះ ។
+       ⚠ កម្រិតចំណេញ (%) នៅដើរដូចមុនបេះបិទ ។
+       ⚠ `byMarkup` នៅរក្សាទុក ⇒ តារាងដឹងថាឆ្នាំនេះប្រើ mark-up ។ */
+    if(mkUse>1){ byMarkup=true; }
+    if(tmOwn!==0){ target=tmOwn/100; }
     else if(tmAll!==0){ target=tmAll/100; }
     /* ការកំណត់ឡើងវិញមិនអាចធ្វើឱ្យចំណេញជាប់ពន្ធ«ធ្លាក់ចុះ»បានទេ ៖ ជាន់ក្រោម
        គឺកម្រិតដែលកំពុងមានរួច — ខ្ពស់ជាងគេរវាងកម្រិតដែលសហគ្រាសប្រកាស និង
@@ -62300,6 +63439,8 @@ CC.compute=function(){
       marginNew:marginFinal,marginFinal:marginFinal,marginPreCut:marginPreCut,
       marginTarget:(target===null?null:target), marginFloor:marginFloor,
       targetClamped:targetClamped, byMarkup:byMarkup,
+      /* [stated] ២០២៦-១១-២៧ ៖ តួលេខនៃវិធី mark-up ថ្មី */
+      mkUse:mkUse, mkCost:mkCost, mkTurn:mkTurn, mkFind:mkFind,
       markupFinal:(turnNew&&(turnNew-e36))?(turnNew/(turnNew-e36)):0,
       taxable:e42,toiOnTaxable:e50,due:e52,
       outVat:outVat,inVat:inVat,inCut:inCut,vatDue:vatDue,vatPay:vatPay,vatAlign:vAlign,
@@ -66810,6 +67951,45 @@ function paneToi(res){
     });
     h.push('</tr>');
   };
+  /* ⭐⭐⭐ [stated] ២០២៦-១២-០១ ( D115 ) ៖ «គួរមានកន្លែងមើលបានកម្រិត
+     ចំណេញដុលបានប្រកាស និងក្រោយពេលកំណត់ ដើម្បីងាយមើលថាកើនបានប៉ុន្មាន
+     និងផ្នែកចំណេញសុទ្ធដូចគ្នា» ។
+     ⚠ ចំណេញសុទ្ធមានតួលេខទាំងពីររួចហើយ តែវាឈរនៅចុងទាំងសងខាងនៃតារាង
+       ⇒ យកមកដាក់ជាគូនៅកំពូល ព្រមទាំងបន្ទាត់ «កើនឡើង» ។
+     ⚠ ចំណេញដុលគ្មានសោះពីមុន ( មានតែមេគុណ mark-up ដែលជារឿងផ្សេង ) ។
+     ⚠ តួលេខសុទ្ធយកពី `marginDecl` / `marginFinal` ដដែល — មិនគណនាថ្មី
+       ⇒ លេខក្នុងប្លុកនេះ និងក្នុងជួរចាស់ ដូចគ្នាជានិច្ច ។ */
+  var ccGrossD = function(o){
+    var tn = +o.turnDecl || 0, c = +o.mkCost || 0;
+    return (tn && c) ? ((tn - c) / tn) : null;
+  };
+  var ccGrossF = function(o){
+    var tn = +o.turnNew || 0, c0 = +o.mkCost || 0;
+    if(!(tn && c0)) return null;
+    var c = c0 - (+o.cutCostAmt || 0);
+    if(c < 0) c = 0;
+    return (tn - c) / tn;
+  };
+  /* បន្ទាត់ «កើនឡើង» ៖ ឃ្លាតជា **ពិន្ទុភាគរយ** មិនមែនភាគរយនៃភាគរយទេ ។ */
+  var dline = function(label, fa, fb, cls){
+    h.push('<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + esc(label) + '</td>');
+    yrs.forEach(function(y){
+      var o = res.y[y] || {}, a = fa(o), b = fb(o);
+      var d = (a == null || b == null || !isFinite(a) || !isFinite(b)) ? null : (b - a);
+      h.push('<td class="n cc-calc' + ((d != null && d < 0) ? ' neg' : '') + '">' +
+        (d == null ? '—' : ((d >= 0 ? '+' : '') + (d * 100).toFixed(1) + '%')) + '</td>');
+    });
+    h.push('</tr>');
+  };
+  if(yrs.some(function(y){ return ccGrossD(res.y[y] || {}) != null; })){
+    pline("ចំណេញដុល ៖ តាមការប្រកាស", ccGrossD);
+    pline("ចំណេញដុល ៖ ក្រោយកំណត់", ccGrossF);
+    dline("⇧ ចំណេញដុល កើនឡើង", ccGrossD, ccGrossF, "cc-tot");
+  }
+  pline("ចំណេញសុទ្ធ ៖ តាមការប្រកាស", function(o){ return o.marginDecl; });
+  pline("ចំណេញសុទ្ធ ៖ ក្រោយកែតម្រូវ", function(o){ return o.marginFinal; });
+  dline("⇧ ចំណេញសុទ្ធ កើនឡើង", function(o){ return o.marginDecl; },
+        function(o){ return o.marginFinal; }, "cc-sum");
   pline("កម្រិតចំណេញតាមការប្រកាស",function(o){ return o.marginDecl; });
   /* ជួរនេះដូចជួរខាងលើ ពេលគ្មានការកំណត់ចំណូលឡើងវិញ — បង្ហាញតែពេលខុសគ្នា */
   var pbtDiffers=yrs.some(function(y){
@@ -66882,6 +68062,27 @@ function paneToi(res){
         : (o.marginTarget==null?"—":pct(o.marginTarget)))+
       (o.byMarkup?' <span class="cc-note">(mark-up)</span>':'')+'</td>');});
   h.push('</tr>');
+  /* ⭐⭐ [stated] ២០២៦-១១-២៧ ៖ បង្ហាញការងារនៃវិធី mark-up ថ្មី
+     ( មេគុណ × ថ្លៃដើម − ផលរបរបានប្រកាស = លំអៀងផលរកឃើញ ) ។
+     ⚠ ថ្លៃដើម ០ ⇒ «—» និងសារព្រមានខាងក្រោម ⇒ មិនស្ងាត់ៗ ។ */
+  (function(){
+    var any=false;
+    yrs.forEach(function(y){ if((+(res.y[y]||{}).mkUse||0)>1) any=true; });
+    if(!any) return;
+    h.push('<tr><td>ចំណាយថ្លៃដើម ( ជំហានទី៥ ៖ B4+B5+B6 )</td>');
+    yrs.forEach(function(y){ var o=res.y[y]||{};
+      h.push('<td class="n cc-calc">'+(o.mkCost?fmt(o.mkCost):"—")+'</td>');});
+    h.push('</tr><tr><td>ផលរបរតាម mark-up ( មេគុណ × ថ្លៃដើម )</td>');
+    yrs.forEach(function(y){ var o=res.y[y]||{};
+      h.push('<td class="n cc-calc">'+(o.mkTurn?fmt(o.mkTurn):"—")+'</td>');});
+    h.push('</tr><tr><td>ដក ៖ ផលរបរបានប្រកាស</td>');
+    yrs.forEach(function(y){ var o=res.y[y]||{};
+      h.push('<td class="n cc-calc">'+((+o.mkUse||0)>1?fmt(o.turnDecl||0):"—")+'</td>');});
+    h.push('</tr><tr class="cc-sum"><td>= លំអៀងផលរកឃើញ ( ចំណូលកំណត់ឡើងវិញ )</td>');
+    yrs.forEach(function(y){ var o=res.y[y]||{};
+      h.push('<td class="n">'+((+o.mkUse||0)>1?fmt(o.mkFind||0):"—")+'</td>');});
+    h.push('</tr>');
+  })();
   h.push('<tr class="cc-add"><td>បន្ទុកចំណាយត្រូវកាត់ចេញ (អវិជ្ជមាន = ត្រូវបន្ថែម)</td>');
   yrs.forEach(function(y){
     var v=(res.y[y]||{}).expCut||0;
@@ -66900,6 +68101,19 @@ function paneToi(res){
      ពេលឆ្នាំណាមួយមានកម្រិតចំណេញកំណត់ ចំណេញជាប់ពន្ធគណនាពី
      ផលរបរ × កម្រិតកំណត់ ដូច្នេះការកាត់ចំណាយចេញមិនប៉ះលទ្ធផលទេ។
      ការជំនួសនោះកើតឡើងស្ងាត់ៗ ធ្វើអោយមើលទៅដូចកម្មវិធីខូច។ */
+  /* ⚠ [stated] ២០២៦-១១-២៧ ៖ mark-up ត្រូវការ «ចំណាយថ្លៃដើម» ពីជំហានទី៥ ។
+     គ្មានវា ⇒ គណនាមិនបាន ⇒ ត្រូវប្រាប់ឱ្យច្បាស់ មិនមែនបង្ហាញ ០ ស្ងាត់ៗ ។ */
+  (function(){
+    var bad=[];
+    yrs.forEach(function(y){ var o=res.y[y]||{};
+      if((+o.mkUse||0)>1 && !(+o.mkCost||0)) bad.push(y); });
+    if(bad.length){
+      h.push('<p class="cc-note" style="margin:10px 0 0; padding:9px 12px; border-radius:8px;'+
+        ' background:var(--yellow-bg,#FDF6E3); border-left:3px solid var(--yellow,#B98900);">'+
+        '⚠ ឆ្នាំ '+esc(bad.join(", "))+' ៖ មាន mark-up តែ «ចំណាយថ្លៃដើម» ( B4+B5+B6 ជំហានទី៥ ) = ០ '+
+        '⇒ គណនាផលរបរតាម mark-up មិនបានទេ ។ សូមពិនិត្យថាជំហានទី៥ ត្រូវបានទាញចូលហើយឬនៅ។</p>');
+    }
+  })();
   (function(){
     var hit=[];
     yrs.forEach(function(y){
@@ -67004,7 +68218,7 @@ function paneToi(res){
   h.push('<tr><td>បានបង់ ៖ ក្នុងសវនកម្ម</td>');
   yrs.forEach(function(y){
     h.push('<td class="n"><input class="cc-grid-in" data-pay="toi" data-k="audit" data-y="'+y+'" value="'+
-      fmt((s.toi.toiPaidAudit||{})[y]||0)+'"></td>');
+      fmt((s.toi.toiPaidAudit||{})[y]||0)+'" title="វាយចំនួនដែលបានបង់ក្នុងអំឡុងសវនកម្ម ⇒ ចំនួននោះចេញពីជួរ «តាមសាលកបត្រ (ដកចេញ)» ភ្លាម ( សរុបនៅដដែល ) ។ លុបវាលចោល = ត្រឡប់ទៅតាមសាលកបត្រវិញ ។"></td>');
   });
   h.push('</tr>');
   /* ⭐ ធីក = ដកចំនួនខាងលើចេញដែរ ។ មើលកំណត់សម្គាល់ក្នុងការគណនា ។ */
@@ -67370,7 +68584,7 @@ function paneOth(res){
         }else if(r[0]==="__paud"){
           /* ⚠ ជួរតែមួយគត់ដែលកែបាន — ២ ជួរទៀតមកពីសាលកបត្រ និងផ្ទាំង 💸 */
           h.push('<td class="n"><input class="cc-grid-in" data-pay="tax" data-i="'+i+'" data-k="audit" data-y="'+y+'" value="'+
-            fmt((t.paidAudit||{})[y]||0)+'"></td>');
+            fmt((t.paidAudit||{})[y]||0)+'" title="វាយចំនួនដែលបានបង់ក្នុងអំឡុងសវនកម្ម ⇒ ចំនួននោះចេញពីជួរ «តាមសាលកបត្រ (ដកចេញ)» ភ្លាម ( សរុបនៅដដែល ) ។ លុបវាលចោល = ត្រឡប់ទៅតាមសាលកបត្រវិញ ។"></td>');
         }else if(r[0]==="__plate"){
           h.push('<td class="n cc-calc">'+fmt((t.paidLate||{})[y]||0)+'</td>');
         }else if(r[0]==="__paid"){
@@ -68128,7 +69342,7 @@ function result(rows,res){
          ទីពីរដដែលនៅខាងក្រោម (វាជាន់គ្នា)។ ធាតុទី៤ = ឈ្មោះវាល data-pay។ */
       if(r[3]){
         h.push('<td class="n"><input class="cc-grid-in" data-pay="'+r[3]+'" data-k="audit" data-y="'+y+'" value="'+
-          fmt(v)+'"></td>');
+          fmt(v)+'" title="វាយចំនួនដែលបានបង់ក្នុងអំឡុងសវនកម្ម ⇒ ចំនួននោះចេញពីជួរ «តាមសាលកបត្រ (ដកចេញ)» ភ្លាម ( សរុបនៅដដែល ) ។ លុបវាលចោល = ត្រឡប់ទៅតាមសាលកបត្រវិញ ។"></td>');
         return;
       }
       /* ⭐ ជួរតម្រឹម ៖ វាលវាយបាន ព្រមទាំងប៊ូតុង ⇄ ដែលដាក់លេខឱ្យ
@@ -69321,10 +70535,36 @@ function bind(el){
       return re();
     }
     if(t.dataset.pay){
-      var mp=(t.dataset.pay==="toi")?{mtr:s.toi.toiPaid,audit:s.toi.toiPaidAudit,late:s.toi.toiPaidLate}
-            :(t.dataset.pay==="vat")?{mtr:s.vat.paid,audit:s.vat.paidAudit,late:s.vat.paidLate}
-            :(function(){var tt=s.taxes[+t.dataset.i];return {mtr:tt.paid,audit:tt.paidAudit,late:tt.paidLate};})();
-      mp[t.dataset.k][t.dataset.y]=num(t.value);
+      var mp=(t.dataset.pay==="toi")
+              ?{mtr:s.toi.toiPaid,audit:s.toi.toiPaidAudit,late:s.toi.toiPaidLate,
+                man:(s.toi.auMan=s.toi.auMan||{})}
+            :(t.dataset.pay==="vat")
+              ?{mtr:s.vat.paid,audit:s.vat.paidAudit,late:s.vat.paidLate,
+                man:(s.vat.auMan=s.vat.auMan||{})}
+            :(function(){var tt=s.taxes[+t.dataset.i];
+                return {mtr:tt.paid,audit:tt.paidAudit,late:tt.paidLate,
+                        man:(tt.auMan=tt.auMan||{})};})();
+      var kPay=t.dataset.k, yPay=t.dataset.y;
+      /* ⭐⭐⭐ [stated] ២០២៦-១១-២៩ ( D94 ) ៖ «វាគួរតែយកទឹកប្រាក់បានបង់ក្នុង
+         សាលកបត្រ ដក នឹងសវនកម្ម … គួរតែអាចចុចដកដោយដៃបាន» ។
+         ⚠ មុននេះក្រឡានេះសរសេរតែ `paidAudit` ⇒ ជួរ «តាមសាលកបត្រ» មិនប្រែ
+           ⇒ ការដកចេញពីការកំណត់ពន្ធក៏មិនប្រែ ( ហេតុនេះការវាយលេខអវិជ្ជមាន
+           ក៏មិនជួយ ) ។
+         ⇒ ឥឡូវ ៖ ផ្លាស់ទីទឹកប្រាក់រវាងជួរពីរ ។ សរុបនៅដដែល ។
+           តាមសាលកបត្រ = ( សាលកបត្រ + សវនកម្ម ) − អ្វីដែលវាយ ។
+         ⚠ ជួរ «យឺតយ៉ាវ» មិនប៉ះ ៖ វាជាឃ្លាំងដាច់ដោយឡែក ។
+         ⚠ អវិជ្ជមាន ⇒ ០ ( ជួរនេះឥឡូវដកពិតប្រាកដ ) ។
+         ⚠ លុបវាលចោល ⇒ ដោះការចងភ្ជាប់ ⇒ ត្រឡប់ទៅតាមសាលកបត្រវិញ ។ */
+      if(kPay==="audit"){
+        var vAu=num(t.value); if(!(vAu>0)) vAu=0;
+        var gross=(+mp.mtr[yPay]||0)+(+mp.audit[yPay]||0);
+        mp.audit[yPay]=vAu;
+        mp.mtr[yPay]=Math.max(0,gross-vAu);
+        if(String(t.value).trim()==="") delete mp.man[yPay];
+        else mp.man[yPay]=vAu;
+        return re();
+      }
+      mp[kPay][yPay]=num(t.value);
       return re();
     }
     if(t.dataset.act==='wkPick'){
@@ -70665,7 +71905,7 @@ else CC.init();
      ការរក្សាទុកឥឡូវ **រាយលេខជំហាន** លើផ្ទាំង ហើយផ្អាកអោយផ្ទាំងគូររួច
      មុននឹងចាប់ការងារធ្ងន់នីមួយៗ។ សារចុងក្រោយដែលឃើញ = ជំហានដែលគាំង។
      លេខ build ក៏បង្ហាញផង ដើម្បីដឹងច្បាស់ថាកំពុងប្រើឯកសារណា។ */
-  var RSC_BUILD = '19/11 · D92';
+  var RSC_BUILD = '19/11 · D135';
   try{ window.__RSC_BUILD = RSC_BUILD; }catch(e){}
 
   /* ⚠⚠ [stated] ២០២៦-០៨-១៣ ៖ រូបថតបង្ហាញ **«Page Unresponsive» របស់ Chrome**
